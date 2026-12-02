@@ -138,9 +138,9 @@ export default function JobForm({
         {vehicle && (
           <p className="hint">
             {t('form.vehicleSpec', {
-              l: vehicle.inner_mm.length,
-              w: vehicle.inner_mm.width,
-              h: vehicle.inner_mm.height,
+              l: Number((vehicle.inner_mm.length / 10).toFixed(1)),
+              w: Number((vehicle.inner_mm.width / 10).toFixed(1)),
+              h: Number((vehicle.inner_mm.height / 10).toFixed(1)),
               v: (capacity / 1e9).toFixed(1),
               t: (vehicle.max_payload_g / 1e6).toFixed(1),
             })}
@@ -172,8 +172,10 @@ export default function JobForm({
                     >
                       {catalog.item_types.map((t) => (
                         <option key={t.sku} value={t.sku}>
-                          {displayName(lang, t.sku, t.name)} ({t.dims_mm.length}×
-                          {t.dims_mm.width}×{t.dims_mm.height})
+                          {displayName(lang, t.sku, t.name)} (
+                          {Number((t.dims_mm.length / 10).toFixed(1))}×
+                          {Number((t.dims_mm.width / 10).toFixed(1))}×
+                          {Number((t.dims_mm.height / 10).toFixed(1))} cm)
                         </option>
                       ))}
                     </select>
@@ -360,7 +362,7 @@ function Gauge({ label, ratio, note }: { label: string; ratio: number; note: str
         <i
           style={{
             width: `${Math.min(ratio, 1) * 100}%`,
-            background: over ? '#d03b3b' : '#2a78d6',
+            background: over ? 'var(--mud-palette-error)' : 'var(--mud-palette-primary)',
           }}
         />
       </div>

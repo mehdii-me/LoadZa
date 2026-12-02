@@ -9,17 +9,17 @@
  * detail panel, never by hue alone.
  */
 
-export const STOP_COLOURS = ['#2a78d6', '#eb6834', '#1baf7a'] as const
+export const STOP_COLOURS = ['#594ae2', '#00bfa5', '#ff9800'] as const
 
-export const SURFACE = '#fcfcfb'
-export const SURFACE_DARK = '#1a1a19'
-export const INK = '#0b0b0b'
-export const INK_SECONDARY = '#52514e'
-export const INK_MUTED = '#898781'
-export const HAIRLINE = '#c3c2b7'
-export const GOOD = '#0ca30c'
-export const CRITICAL = '#d03b3b'
-export const WARNING = '#fab219'
+export const SURFACE = '#f5f6fa'
+export const SURFACE_DARK = '#1e293b'
+export const INK = '#1e293b'
+export const INK_SECONDARY = '#475569'
+export const INK_MUTED = '#64748b'
+export const HAIRLINE = '#cbd5e1'
+export const GOOD = '#00c853'
+export const CRITICAL = '#f44336'
+export const WARNING = '#ff9800'
 
 /** Distinct-enough shade for stop N, 1-based. */
 export function stopColour(stop: number): string {

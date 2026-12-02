@@ -4,7 +4,7 @@ import { Canvas } from '@react-three/fiber'
 import Scene from './Scene'
 import JobForm from './JobForm'
 import JobList from './JobList'
-import { Detail, Legend, Metrics } from './Panel'
+import { Detail, LeftBehind, Legend, Metrics } from './Panel'
 import { getCatalog, getPlan } from './api'
 import type { Catalog } from './api'
 import {
@@ -229,32 +229,25 @@ export default function App() {
             <aside>
               <Metrics plan={plan} />
               <Legend stops={stops} />
-              <h2>{t('view.selection')}</h2>
-              <Detail placement={selectedPlacement} vehicle={plan.vehicle} />
-              {plan.unplaced.length > 0 && (
-                <>
-                  <h2>{t('view.leftBehind')}</h2>
-                  <p className="hint">
-                    {t('view.leftBehindDetail', {
-                      n: plan.unplaced.length,
-                      reasons: [...new Set(plan.unplaced.map((u) => u.reason))].join(', '),
-                    })}
-                  </p>
-                </>
-              )}
+              <section className="panel-card">
+                <h2>{t('view.selection')}</h2>
+                <Detail placement={selectedPlacement} />
+              </section>
+              <LeftBehind unplaced={plan.unplaced} />
               {offline && (
-                <>
+                <section className="mud-alert mud-alert-info">
                   <h2>{t('view.demoMode')}</h2>
                   <p className="hint">
                     {t('view.demoModeDetail', { cmd: 'uvicorn app.api:app' })}
                   </p>
-                </>
+                </section>
               )}
             </aside>
           </main>
 
           <footer>
             <button
+              className="mud-btn-primary"
               onClick={() => {
                 // Replay has to rewind first, or "play" at the end does nothing.
                 if (!playing && visible >= total) setVisible(0)
@@ -262,6 +255,7 @@ export default function App() {
               }}
               disabled={total === 0}
             >
+              <PlaybackIcon playing={playing} finished={visible >= total} />
               {playing
                 ? t('view.pause')
                 : visible >= total
@@ -285,5 +279,27 @@ export default function App() {
       )}
     </div>
     </LanguageContext.Provider>
+  )
+}
+
+function PlaybackIcon({ playing, finished }: { playing: boolean; finished: boolean }) {
+  if (playing) {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
+      </svg>
+    )
+  }
+  if (finished) {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z" />
+      </svg>
+    )
+  }
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M8 5v14l11-7z" />
+    </svg>
   )
 }

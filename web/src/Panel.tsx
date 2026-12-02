@@ -1,14 +1,19 @@
 import { useT } from './i18n'
 import { stopColour } from './palette'
 import { checked, isValid, violationList } from './types'
-import type { Placement, Plan, Stop } from './types'
+import type { Placement, Plan, Stop, Unplaced } from './types'
 
 function pct(value: number): string {
   return `${(value * 100).toFixed(1)}%`
 }
 
-function signed(value: number): string {
-  return `${value > 0 ? '+' : ''}${value}`
+function toCm(mm: number): string {
+  return String(Number((mm / 10).toFixed(1)))
+}
+
+function signedCm(mm: number): string {
+  const cm = Number((mm / 10).toFixed(1))
+  return `${cm > 0 ? '+' : ''}${cm}`
 }
 
 export function Verdict({ plan }: { plan: Plan }) {
@@ -39,19 +44,25 @@ export function Metrics({ plan }: { plan: Plan }) {
   if (!m) return null
   return (
     <dl className="metrics">
-      <div>
+      <div className="metric-card">
         <dt>{t('metric.volume')}</dt>
         <dd>{pct(m.volume_utilization)}</dd>
+        <div className="metric-bar">
+          <span style={{ width: `${Math.min(100, m.volume_utilization * 100)}%` }} />
+        </div>
         <small>{t('metric.ofVolume', { v: volume.toFixed(1) })}</small>
       </div>
-      <div>
+      <div className="metric-card">
         <dt>{t('metric.payload')}</dt>
         <dd>{pct(m.weight_utilization)}</dd>
+        <div className="metric-bar">
+          <span style={{ width: `${Math.min(100, m.weight_utilization * 100)}%` }} />
+        </div>
         <small>
           {t('metric.ofPayload', { t: (plan.vehicle.max_payload_g / 1e6).toFixed(1) })}
         </small>
       </div>
-      <div>
+      <div className="metric-card">
         <dt>{t('metric.placed')}</dt>
         <dd>
           {m.placed}
@@ -59,10 +70,10 @@ export function Metrics({ plan }: { plan: Plan }) {
         </dd>
         <small>{t('metric.leftBehind', { n: m.unplaced })}</small>
       </div>
-      <div>
+      <div className="metric-card">
         <dt>{t('metric.balance')}</dt>
-        <dd>{signed(m.cog_longitudinal_mm)} mm</dd>
-        <small>{t('metric.sideways', { n: signed(m.cog_lateral_mm) })}</small>
+        <dd>{signedCm(m.cog_longitudinal_mm)} cm</dd>
+        <small>{t('metric.sideways', { n: signedCm(m.cog_lateral_mm) })}</small>
       </div>
     </dl>
   )
@@ -72,69 +83,92 @@ export function Legend({ stops }: { stops: Stop[] }) {
   const { t } = useT()
   if (stops.length < 2) return null
   return (
-    <div className="legend">
-      {stops.map((stop) => (
-        <span key={stop.place}>
-          <i style={{ background: stopColour(stop.order) }} />
-          {t('common.stop', { n: stop.order, place: stop.place })}
-        </span>
-      ))}
-    </div>
+    <section className="panel-card">
+      <div className="legend">
+        {stops.map((stop) => (
+          <span key={stop.place} className="mud-chip">
+            <i style={{ background: stopColour(stop.order) }} />
+            {t('common.stop', { n: stop.order, place: stop.place })}
+          </span>
+        ))}
+      </div>
+    </section>
   )
 }
 
-export function Detail({
-  placement,
-  vehicle,
-}: {
-  placement: Placement | null
-  vehicle: Plan['vehicle']
-}) {
+export function Detail({ placement }: { placement: Placement | null }) {
   const { t } = useT()
   if (!placement) {
-    return <p className="hint">{t('detail.prompt')}</p>
+    return <p className="hint empty-hint">{t('detail.prompt')}</p>
   }
-  const doorDistance = vehicle.inner_mm.length - placement.pos_mm.x - placement.dims_mm.length
   return (
     <table className="detail">
       <tbody>
         <tr>
           <th>{t('detail.sku')}</th>
-          <td>{placement.sku}</td>
+          <td>
+            <strong>{placement.sku}</strong>
+          </td>
         </tr>
         <tr>
           <th>{t('detail.order')}</th>
-          <td>#{placement.seq}</td>
+          <td>
+            <span className="mud-chip mud-chip-subtle">#{placement.seq}</span>
+          </td>
         </tr>
         <tr>
           <th>{t('detail.stop')}</th>
           <td>
-            <i className="swatch" style={{ background: stopColour(placement.stop.order) }} />
-            {placement.stop.place} (#{placement.stop.order})
+            <span className="mud-chip">
+              <i className="swatch" style={{ background: stopColour(placement.stop.order) }} />
+              {placement.stop.place} (#{placement.stop.order})
+            </span>
           </td>
         </tr>
         <tr>
           <th>{t('detail.size')}</th>
           <td>
-            {placement.dims_mm.length} × {placement.dims_mm.width} ×{' '}
-            {placement.dims_mm.height} mm
+            {toCm(placement.dims_mm.length)} × {toCm(placement.dims_mm.width)} ×{' '}
+            {toCm(placement.dims_mm.height)} cm
           </td>
-        </tr>
-        <tr>
-          <th>{t('detail.position')}</th>
-          <td>
-            x {placement.pos_mm.x}, y {placement.pos_mm.y}, z {placement.pos_mm.z}
-          </td>
-        </tr>
-        <tr>
-          <th>{t('detail.orientation')}</th>
-          <td>{placement.orientation}</td>
-        </tr>
-        <tr>
-          <th>{t('detail.fromDoors')}</th>
-          <td>{doorDistance} mm</td>
         </tr>
       </tbody>
     </table>
+  )
+}
+
+function extractItemCode(itemUid: string): string | null {
+  const dash = itemUid.indexOf('-')
+  return dash > 0 ? itemUid.slice(0, dash) : null
+}
+
+export function LeftBehind({ unplaced }: { unplaced: Unplaced[] }) {
+  const { t } = useT()
+  if (unplaced.length === 0) return null
+  return (
+    <section className="mud-alert mud-alert-warning">
+      <h2>{t('view.leftBehind')}</h2>
+      <ul className="unplaced-list">
+        {unplaced.map((item) => (
+          <li key={item.item_uid} className="unplaced-item">
+            <div className="unplaced-row">
+              <strong>{extractItemCode(item.item_uid) ?? item.sku}</strong>
+              <span className="unplaced-sku">{item.sku}</span>
+            </div>
+            {item.dims_mm && (
+              <div className="unplaced-specs">
+                <div>
+                  {toCm(item.dims_mm.length)} × {toCm(item.dims_mm.width)} ×{' '}
+                  {toCm(item.dims_mm.height)} cm
+                </div>
+                {item.stackable !== undefined && (
+                  <div>{item.stackable ? 'Stackable' : 'Non-Stackable'}</div>
+                )}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

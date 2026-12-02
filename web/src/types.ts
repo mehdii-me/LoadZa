@@ -47,6 +47,8 @@ export interface Unplaced {
   item_uid: string
   sku: string
   reason: string
+  dims_mm?: Dims
+  stackable?: boolean
 }
 
 export interface Plan {

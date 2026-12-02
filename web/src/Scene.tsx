@@ -60,7 +60,7 @@ function Boxes({ placements, selected, onSelect, transparent }: BoxesProps) {
             />
             {/* A surface-coloured edge is the gap: without it a wall of boxes
                 in one stop colour reads as a single solid block. */}
-            <Edges threshold={15} color={isSelected ? INK : '#fcfcfb'} />
+            <Edges threshold={15} color={isSelected ? INK : '#f8fafc'} />
           </mesh>
         )
       })}
@@ -92,7 +92,7 @@ function VehicleShell({
         receiveShadow
       >
         <planeGeometry args={[inner.length * MM, inner.width * MM]} />
-        <meshLambertMaterial color="#efeeea" />
+        <meshLambertMaterial color="#e8ecf3" />
       </mesh>
       <Text
         position={toScene(inner.length + 400, inner.width / 2, inner.height / 2)}

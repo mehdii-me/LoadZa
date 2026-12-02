@@ -262,9 +262,30 @@ def compare_plans(job_id: str, store: Store = Depends(get_store)) -> list[dict]:
 def read_plan(plan_id: str, store: Store = Depends(get_store)) -> dict:
     """The full plan document, in the format the 3D viewer consumes."""
     try:
-        return plan_to_dict(store.load_plan(plan_id))
+        plan = store.load_plan(plan_id)
     except NotFound as error:
         raise HTTPException(404, str(error)) from error
+
+    payload = plan_to_dict(plan)
+    if payload["unplaced"]:
+        job = store.load_job(plan.job_id)
+        types = {item.type.sku: item.type for item in job.items}
+        for entry in payload["unplaced"]:
+            item_type = types.get(entry["sku"])
+            if item_type is not None:
+                entry["dims_mm"] = {
+                    "length": item_type.dims.l,
+                    "width": item_type.dims.w,
+                    "height": item_type.dims.h,
+                }
+                entry["stackable"] = (
+                    not item_type.fragile
+                    and (
+                        item_type.max_stack_weight_g is None
+                        or item_type.max_stack_weight_g > 0
+                    )
+                )
+    return payload
 
 
 XLSX_MEDIA_TYPE = (

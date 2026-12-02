@@ -165,6 +165,12 @@ def test_external_uids_survive_job_solver_database_and_plan_json(client):
     plan = client.get(f"/plans/{summary['plan_id']}").json()
     assert {placement["item_uid"] for placement in plan["placements"]} == {guid, "001"}
     assert [item["item_uid"] for item in plan["unplaced"]] == [package_id]
+    assert plan["unplaced"][0]["dims_mm"] == {
+        "length": 20_000,
+        "width": 20_000,
+        "height": 20_000,
+    }
+    assert plan["unplaced"][0]["stackable"] is True
 
 
 def test_legacy_integer_uid_columns_migrate_to_text(tmp_path):
