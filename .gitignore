@@ -33,3 +33,6 @@ data/*.sqlite
 # Working notes: kept locally, not published.
 docs/BENCHMARKS.md
 web/README.md
+data/demo
+docs/*.png
+docs/*.pdf
