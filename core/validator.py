@@ -303,7 +303,7 @@ def _check_lifo(placements: list[Placement]) -> list[Violation]:
         for blocker in placements:
             if blocker.item_uid == target.item_uid:
                 continue
-            if blocker.stop <= target.stop:
+            if blocker.stop.order <= target.stop.order:
                 continue
             if blocker.pos.x < target.pos.x + target.dims.l:
                 continue
@@ -312,9 +312,10 @@ def _check_lifo(placements: list[Placement]) -> list[Violation]:
             out.append(
                 Violation(
                     "K8",
-                    f"{target.sku}#{target.item_uid} (stop {target.stop}) is "
+                    f"{target.sku}#{target.item_uid} "
+                    f"(stop {target.stop.place} #{target.stop.order}) is "
                     f"blocked by {blocker.sku}#{blocker.item_uid} "
-                    f"(stop {blocker.stop})",
+                    f"(stop {blocker.stop.place} #{blocker.stop.order})",
                     (target.item_uid, blocker.item_uid),
                 )
             )

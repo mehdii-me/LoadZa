@@ -1,6 +1,6 @@
 /** Calls to the FastAPI service. Same origin in production, proxied in dev. */
 
-import type { Plan, Vehicle } from './types'
+import type { Plan, Stop, Vehicle } from './types'
 
 export interface ItemType {
   sku: string
@@ -43,7 +43,7 @@ export interface PlanSummary {
 export interface JobLine {
   sku: string
   qty: number
-  stop: number
+  stop: Stop
 }
 
 export interface SolveOptions {

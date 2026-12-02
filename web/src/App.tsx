@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 
 import Scene from './Scene'
 import JobForm from './JobForm'
 import JobList from './JobList'
-import { Detail, Legend, Metrics, Verdict } from './Panel'
+import { Detail, Legend, Metrics } from './Panel'
 import { getCatalog, getPlan } from './api'
 import type { Catalog } from './api'
 import {
@@ -16,7 +16,7 @@ import {
 } from './i18n'
 import type { Key, Lang } from './i18n'
 import { SURFACE } from './palette'
-import type { Plan } from './types'
+import type { Plan, Stop } from './types'
 
 const SAMPLE = `${import.meta.env.BASE_URL}sample-plan.json`
 
@@ -36,8 +36,6 @@ export default function App() {
   const [visible, setVisible] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
-  const [transparent, setTransparent] = useState(false)
-  const fileInput = useRef<HTMLInputElement>(null)
 
   const t = useCallback(
     (key: Key, vars?: Record<string, string | number>) => translate(lang, key, vars),
@@ -115,83 +113,80 @@ export default function App() {
     return () => window.clearInterval(timer)
   }, [playing, total])
 
-  const stops = useMemo(
-    () => [...new Set(plan?.placements.map((p) => p.stop) ?? [])].sort((a, b) => a - b),
-    [plan],
-  )
+  const stops = useMemo(() => {
+    const byPlace = new Map<string, Stop>()
+    for (const p of plan?.placements ?? []) {
+      if (!byPlace.has(p.stop.place)) {
+        byPlace.set(p.stop.place, p.stop)
+      }
+    }
+    return [...byPlace.values()].sort(
+      (a, b) => a.order - b.order || a.place.localeCompare(b.place),
+    )
+  }, [plan])
   const selectedPlacement = useMemo(
     () => plan?.placements.find((p) => p.item_uid === selected) ?? null,
     [plan, selected],
   )
 
-  function openFile(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    if (!file) return
-    file
-      .text()
-      .then((text) => load(JSON.parse(text) as Plan))
-      .catch(() => setError(t('view.badFile', { name: file.name })))
-  }
-
   return (
     <LanguageContext.Provider value={{ lang, setLang, t }}>
-    <div className="app">
-      <header>
-        <div className="title">
-          <h1>{plan ? plan.job_id : 'LoadZa'}</h1>
-          <p>
-            {plan ? (
-              <>
-                {displayName(lang, plan.vehicle.code, plan.vehicle.name)} ·{' '}
-                <code>{plan.algorithm}</code>
-              </>
-            ) : (
-              t('app.subtitle')
-            )}
-          </p>
-        </div>
+    <div className={tab === 'view' ? 'app app-view' : 'app'}>
+      {tab !== 'view' && (
+        <header>
+          <div className="title">
+            <h1>{plan ? plan.job_id : 'LoadZa'}</h1>
+            <p>
+              {plan ? (
+                <>
+                  {displayName(lang, plan.vehicle.code, plan.vehicle.name)} ·{' '}
+                  <code>{plan.algorithm}</code>
+                </>
+              ) : (
+                t('app.subtitle')
+              )}
+            </p>
+          </div>
 
-        <nav className="tabs">
-          <button
-            className={tab === 'new' ? 'on' : ''}
-            onClick={() => setTab('new')}
-            disabled={offline}
-            title={offline ? t('tab.needsService') : undefined}
-          >
-            {t('tab.new')}
-          </button>
-          <button
-            className={tab === 'jobs' ? 'on' : ''}
-            onClick={() => setTab('jobs')}
-            disabled={offline}
-            title={offline ? t('tab.needsService') : undefined}
-          >
-            {t('tab.jobs')}
-          </button>
-          <button
-            className={tab === 'view' ? 'on' : ''}
-            onClick={() => setTab('view')}
-            disabled={!plan}
-          >
-            {t('tab.plan')}
-          </button>
-        </nav>
-
-        {plan && tab === 'view' && <Verdict plan={plan} />}
-
-        <div className="lang" role="group" aria-label="language">
-          {(['en', 'tr'] as Lang[]).map((code) => (
+          <nav className="tabs">
             <button
-              key={code}
-              className={lang === code ? 'on' : ''}
-              onClick={() => setLang(code)}
-              aria-pressed={lang === code}
+              className={tab === 'new' ? 'on' : ''}
+              onClick={() => setTab('new')}
+              disabled={offline}
+              title={offline ? t('tab.needsService') : undefined}
             >
-              {code.toUpperCase()}
+              {t('tab.new')}
             </button>
-          ))}
-        </div>
-      </header>
+            <button
+              className={tab === 'jobs' ? 'on' : ''}
+              onClick={() => setTab('jobs')}
+              disabled={offline}
+              title={offline ? t('tab.needsService') : undefined}
+            >
+              {t('tab.jobs')}
+            </button>
+            <button
+              onClick={() => setTab('view')}
+              disabled={!plan}
+            >
+              {t('tab.plan')}
+            </button>
+          </nav>
+
+          <div className="lang" role="group" aria-label="language">
+            {(['en', 'tr'] as Lang[]).map((code) => (
+              <button
+                key={code}
+                className={lang === code ? 'on' : ''}
+                onClick={() => setLang(code)}
+                aria-pressed={lang === code}
+              >
+                {code.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </header>
+      )}
 
       {error && <p className="error banner">{error}</p>}
 
@@ -226,7 +221,7 @@ export default function App() {
                 visibleCount={visible}
                 selected={selected}
                 onSelect={setSelected}
-                transparent={transparent}
+                transparent={false}
                 doorLabel={t('scene.doors')}
               />
             </Canvas>
@@ -285,40 +280,6 @@ export default function App() {
               aria-label={t('view.step')}
             />
             <span className="counter">{t('view.loaded', { n: visible, total })}</span>
-            <label className="toggle">
-              <input
-                type="checkbox"
-                checked={transparent}
-                onChange={(event) => setTransparent(event.target.checked)}
-              />
-              {t('view.seeThrough')}
-            </label>
-            {!offline && (
-              <>
-                <a
-                  className="download"
-                  href={`/plans/${encodeURIComponent(plan.plan_id)}/report.pdf`}
-                >
-                  {t('view.pdf')}
-                </a>
-                <a
-                  className="download"
-                  href={`/plans/${encodeURIComponent(plan.plan_id)}/report.xlsx`}
-                >
-                  {t('view.xlsx')}
-                </a>
-              </>
-            )}
-            <button className="ghost" onClick={() => fileInput.current?.click()}>
-              {t('view.openPlan')}
-            </button>
-            <input
-              ref={fileInput}
-              type="file"
-              accept="application/json"
-              onChange={openFile}
-              hidden
-            />
           </footer>
         </>
       )}

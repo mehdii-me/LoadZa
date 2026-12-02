@@ -37,7 +37,7 @@ export default function JobForm({
   const [vehicleCode, setVehicleCode] = useState(catalog.vehicles[0]?.code ?? '')
   const [jobId, setJobId] = useState(() => suggestId(catalog.vehicles[0]?.code ?? 'JOB'))
   const [lines, setLines] = useState<JobLine[]>([
-    { sku: catalog.item_types[0]?.sku ?? '', qty: 20, stop: 1 },
+    { sku: catalog.item_types[0]?.sku ?? '', qty: 20, stop: { place: 'Stop 1', order: 1 } },
   ])
   const [options, setOptions] = useState<SolveOptions>(DEFAULT_OPTIONS)
   const [busy, setBusy] = useState(false)
@@ -89,6 +89,23 @@ export default function JobForm({
     try {
       const usable = lines.filter((line) => line.sku && line.qty > 0)
       if (usable.length === 0) throw new Error(t('form.needLine'))
+      const orderToPlace = new Map<number, string>()
+      const placeToOrder = new Map<string, number>()
+      for (const line of usable) {
+        const place = line.stop.place
+        const order = line.stop.order
+        if (!place.trim()) throw new Error(t('form.stopPlaceRequired'))
+        const existingPlace = orderToPlace.get(order)
+        if (existingPlace !== undefined && existingPlace !== place) {
+          throw new Error(t('form.stopConflictOrder', { order }))
+        }
+        const existingOrder = placeToOrder.get(place)
+        if (existingOrder !== undefined && existingOrder !== order) {
+          throw new Error(t('form.stopConflictPlace', { place }))
+        }
+        orderToPlace.set(order, place)
+        placeToOrder.set(place, order)
+      }
       await createJob(jobId.trim(), vehicleCode, usable)
       const plan = await solveJob(jobId.trim(), options)
       onSolved(plan.plan_id)
@@ -138,7 +155,8 @@ export default function JobForm({
             <tr>
               <th>{t('form.colItem')}</th>
               <th>{t('form.colQty')}</th>
-              <th>{t('form.colStop')}</th>
+              <th>{t('form.colStopPlace')}</th>
+              <th>{t('form.colStopOrder')}</th>
               <th />
             </tr>
           </thead>
@@ -177,14 +195,32 @@ export default function JobForm({
                   </td>
                   <td>
                     <input
+                      type="text"
+                      value={line.stop.place}
+                      onChange={(e) =>
+                        update(index, {
+                          stop: { ...line.stop, place: e.target.value },
+                        })
+                      }
+                      aria-label={t('form.colStopPlace')}
+                    />
+                  </td>
+                  <td>
+                    <input
                       type="number"
                       min={1}
-                      max={9}
-                      value={line.stop}
+                      max={99}
+                      value={line.stop.order}
                       onChange={(e) =>
-                        update(index, { stop: Math.max(1, Number(e.target.value)) })
+                        update(index, {
+                          stop: {
+                            ...line.stop,
+                            order: Math.max(1, Number(e.target.value)),
+                          },
+                        })
                       }
-                      style={{ borderLeft: `4px solid ${stopColour(line.stop)}` }}
+                      aria-label={t('form.colStopOrder')}
+                      style={{ borderLeft: `4px solid ${stopColour(line.stop.order)}` }}
                     />
                   </td>
                   <td>
@@ -209,7 +245,7 @@ export default function JobForm({
           onClick={() =>
             setLines((current) => [
               ...current,
-              { sku: catalog.item_types[0].sku, qty: 10, stop: 1 },
+              { sku: catalog.item_types[0].sku, qty: 10, stop: { place: 'Stop 1', order: 1 } },
             ])
           }
         >

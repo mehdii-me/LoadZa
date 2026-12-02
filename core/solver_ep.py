@@ -40,7 +40,18 @@ from core.geometry import (
     suggest_cell_size,
 )
 from core.metrics import evaluate
-from core.models import Dims, Gram, Item, Job, Orientation, Placement, Plan, Pos, Unplaced
+from core.models import (
+    Dims,
+    Gram,
+    Item,
+    Job,
+    Orientation,
+    Placement,
+    Plan,
+    Pos,
+    Stop,
+    Unplaced,
+)
 
 #: Item sort keys. Bulky-first is the standard opening move: the awkward pieces
 #: get the empty vehicle, and the small ones fill the gaps they leave.
@@ -141,15 +152,17 @@ class _LoadState:
 
     weights: list[Gram] = field(default_factory=list)
     limits: list[Gram | None] = field(default_factory=list)
-    stops: list[int] = field(default_factory=list)
+    stops: list[Stop] = field(default_factory=list)
     #: Weight currently resting on each box, own weight excluded.
     carried: list[float] = field(default_factory=list)
     #: (index, contact area) of whatever holds each box up.
     supporters: list[list[tuple[int, int]]] = field(default_factory=list)
-    #: Boxes grouped by delivery stop, for the LIFO reach check.
-    by_stop: dict[int, list[Box]] = field(default_factory=dict)
-    #: How far towards the doors each stop's freight reaches.
-    reach: dict[int, int] = field(default_factory=dict)
+    #: Boxes grouped by delivery stop place, for the LIFO reach check.
+    by_stop: dict[str, list[Box]] = field(default_factory=dict)
+    #: Delivery order per stop place.
+    stop_orders: dict[str, int] = field(default_factory=dict)
+    #: How far towards the doors each stop place's freight reaches.
+    reach: dict[str, int] = field(default_factory=dict)
     #: Running sideways moment, for the lateral balance tie-break.
     moment_y: float = 0.0
     total_weight: float = 0.0
@@ -160,8 +173,9 @@ class _LoadState:
         self.stops.append(item.stop)
         self.carried.append(0.0)
         self.supporters.append(supporters)
-        self.by_stop.setdefault(item.stop, []).append(box)
-        self.reach[item.stop] = max(self.reach.get(item.stop, 0), box[3])
+        self.by_stop.setdefault(item.stop.place, []).append(box)
+        self.stop_orders[item.stop.place] = item.stop.order
+        self.reach[item.stop.place] = max(self.reach.get(item.stop.place, 0), box[3])
         self.moment_y += item.weight_g * (box[1] + box[4]) / 2
         self.total_weight += item.weight_g
 
@@ -171,13 +185,17 @@ class _LoadState:
             return 0.0
         return self.moment_y / self.total_weight - inner.w / 2
 
-    def barrier(self, stop: int) -> int:
+    def barrier(self, stop: Stop) -> int:
         """Furthest point towards the doors reached by any later stop.
 
         A candidate ending beyond this cannot have a later-stop box in front of
         it, which lets most LIFO checks skip the detailed scan.
         """
-        later = [x for s, x in self.reach.items() if s > stop]
+        later = [
+            x
+            for place, x in self.reach.items()
+            if self.stop_orders[place] > stop.order
+        ]
         return max(later) if later else 0
 
 
@@ -219,12 +237,12 @@ def _stacking_ok(state: _LoadState, delta: dict[int, float]) -> bool:
     return True
 
 
-def _lifo_ok(state: _LoadState, box: Box, stop: int, barrier: int) -> bool:
+def _lifo_ok(state: _LoadState, box: Box, stop: Stop, barrier: int) -> bool:
     """No freight for a later stop may stand between this box and the doors."""
     if box[3] > barrier:
         return True
-    for other_stop, boxes in state.by_stop.items():
-        if other_stop <= stop:
+    for other_place, boxes in state.by_stop.items():
+        if state.stop_orders[other_place] <= stop.order:
             continue
         for other in boxes:
             if other[0] < box[3]:
@@ -365,7 +383,7 @@ def solve(job: Job, config: SolverConfig | None = None) -> Plan:
             for _, item in sorted(
                 enumerate(job.items),
                 key=lambda indexed: (
-                    (-indexed[1].stop, indexed[0])
+                    (-indexed[1].stop.order, indexed[0])
                     if config.enforce_lifo else (indexed[0],)
                 ),
             )
@@ -375,7 +393,7 @@ def solve(job: Job, config: SolverConfig | None = None) -> Plan:
         # UID is an identifier, not an ordering key.
         def order_key(indexed: tuple[int, Item]) -> tuple:
             index_, item = indexed
-            stop_key = (-item.stop,) if config.enforce_lifo else ()
+            stop_key = (-item.stop.order,) if config.enforce_lifo else ()
             return (*stop_key, *base_key(item), index_)
 
         ordered_items = [

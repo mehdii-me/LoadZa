@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.api import app  # noqa: E402
 from app.db import NotFound, Store  # noqa: E402
 from core.io import job_from_dict, job_to_dict, plan_to_dict  # noqa: E402
+from core.models import Stop  # noqa: E402
 from core.solver_ep import solve  # noqa: E402
 from core.validator import validate  # noqa: E402
 from tools.gen_demo import generate  # noqa: E402
@@ -58,7 +59,13 @@ def test_catalog_is_enough_to_build_a_job_from(client):
         json={
             "job_id": "from-catalog",
             "vehicle": {"code": vehicle["code"]},
-            "items": [{"sku": "EUR-FULL", "qty": 4, "stop": 1}],
+            "items": [
+                {
+                    "sku": "EUR-FULL",
+                    "qty": 4,
+                    "stop": {"place": "Istanbul", "order": 1},
+                }
+            ],
         },
     )
     assert created.status_code == 201
@@ -134,8 +141,18 @@ def test_external_uids_survive_job_solver_database_and_plan_json(client):
             }
         ],
         "items": [
-            {"sku": "EUR-FULL", "qty": 2, "uids": [guid, "001"]},
-            {"sku": "TOO-LARGE", "qty": 1, "uids": [package_id]},
+            {
+                "sku": "EUR-FULL",
+                "qty": 2,
+                "stop": {"place": "Tehran", "order": 1},
+                "uids": [guid, "001"],
+            },
+            {
+                "sku": "TOO-LARGE",
+                "qty": 1,
+                "stop": {"place": "Tehran", "order": 1},
+                "uids": [package_id],
+            },
         ],
     }
 
@@ -156,7 +173,14 @@ def test_legacy_integer_uid_columns_migrate_to_text(tmp_path):
     job = job_from_dict({
         "job_id": "legacy-uid",
         "vehicle": {"code": "CNT-20DV"},
-        "items": [{"sku": "BOX-M", "qty": 1, "uids": [0]}],
+        "items": [
+            {
+                "sku": "BOX-M",
+                "qty": 1,
+                "stop": {"place": "Stop 1", "order": 1},
+                "uids": [0],
+            }
+        ],
     })
     store.save_job(job)
     plan = solve(job)
@@ -173,8 +197,8 @@ def test_legacy_integer_uid_columns_migrate_to_text(tmp_path):
             "DEFAULT 1, UNIQUE (job_id, uid))"
         )
         connection.execute(
-            "INSERT INTO job_item SELECT id, job_id, CAST(uid AS INTEGER), sku, stop "
-            "FROM job_item_text"
+            "INSERT INTO job_item SELECT id, job_id, CAST(uid AS INTEGER), sku, "
+            "stop_order FROM job_item_text"
         )
         connection.execute("DROP TABLE job_item_text")
 
@@ -189,14 +213,16 @@ def test_legacy_integer_uid_columns_migrate_to_text(tmp_path):
         )
         connection.execute(
             "INSERT INTO placement SELECT id, plan_id, seq, CAST(item_uid AS INTEGER), "
-            "sku, x, y, z, l, w, h, orientation, stop FROM placement_text"
+            "sku, x, y, z, l, w, h, orientation, stop_order FROM placement_text"
         )
         connection.execute("DROP TABLE placement_text")
 
     store.initialise()
 
     assert store.load_job(job.job_id).items[0].uid == "0"
+    assert store.load_job(job.job_id).items[0].stop == Stop(place="Stop 1", order=1)
     assert store.load_plan(plan.plan_id).placements[0].item_uid == "0"
+    assert store.load_plan(plan.plan_id).placements[0].stop == Stop(place="Stop 1", order=1)
     with sqlite3.connect(store.path) as connection:
         types = {
             table: {
@@ -208,6 +234,8 @@ def test_legacy_integer_uid_columns_migrate_to_text(tmp_path):
         }
     assert types["job_item"]["uid"].upper() == "TEXT"
     assert types["placement"]["item_uid"].upper() == "TEXT"
+    assert types["job_item"]["stop_place"].upper() == "TEXT"
+    assert types["job_item"]["stop_order"].upper() == "INTEGER"
 
 
 def test_solving_twice_with_different_settings_gives_two_comparable_plans(client, job):
@@ -351,6 +379,122 @@ def test_malformed_documents_are_422(client, job):
     client.post("/jobs", json=job_to_dict(job))
     bad = client.post(f"/jobs/{job.job_id}/solve", json={"scorer": "nope"})
     assert bad.status_code == 422
+
+
+def test_create_job_groups_items_by_stop_place(client):
+    payload = {
+        "job_id": "multi-place",
+        "vehicle": {"code": "TIR-1360"},
+        "items": [
+            {"sku": "BOX-M", "qty": 2, "stop": {"place": "Tehran", "order": 2}},
+            {"sku": "BOX-M", "qty": 1, "stop": {"place": "Tehran", "order": 2}},
+            {"sku": "BOX-M", "qty": 3, "stop": {"place": "Mersin", "order": 1}},
+        ],
+    }
+    created = client.post("/jobs", json=payload)
+    assert created.status_code == 201
+    assert created.json()["items"] == 6
+
+    fetched = client.get("/jobs/multi-place").json()
+    assert fetched["items"] == [
+        {
+            "sku": "BOX-M",
+            "qty": 3,
+            "stop": {"place": "Tehran", "order": 2},
+            "uids": ["0", "1", "2"],
+        },
+        {
+            "sku": "BOX-M",
+            "qty": 3,
+            "stop": {"place": "Mersin", "order": 1},
+            "uids": ["3", "4", "5"],
+        },
+    ]
+
+
+@pytest.mark.parametrize(
+    "bad_stop",
+    [
+        1,
+        None,
+        {},
+        {"place": "Tehran"},
+        {"order": 1},
+        {"place": "", "order": 1},
+        {"place": "   ", "order": 1},
+        {"place": "Tehran", "order": "1"},
+        {"place": "Tehran", "order": True},
+        {"place": "Tehran", "order": 1.5},
+    ],
+)
+def test_create_job_rejects_invalid_stop_payload(client, bad_stop):
+    response = client.post(
+        "/jobs",
+        json={
+            "job_id": "bad-stop",
+            "vehicle": {"code": "CNT-20DV"},
+            "items": [{"sku": "BOX-M", "qty": 1, "stop": bad_stop}],
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_create_job_rejects_same_order_with_different_places(client):
+    response = client.post(
+        "/jobs",
+        json={
+            "job_id": "conflict-order",
+            "vehicle": {"code": "CNT-20DV"},
+            "items": [
+                {"sku": "BOX-M", "qty": 1, "stop": {"place": "Tehran", "order": 1}},
+                {"sku": "BOX-S", "qty": 1, "stop": {"place": "Tabriz", "order": 1}},
+            ],
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_create_job_rejects_same_place_with_different_orders(client):
+    response = client.post(
+        "/jobs",
+        json={
+            "job_id": "conflict-place",
+            "vehicle": {"code": "CNT-20DV"},
+            "items": [
+                {"sku": "BOX-M", "qty": 1, "stop": {"place": "Tehran", "order": 1}},
+                {"sku": "BOX-S", "qty": 1, "stop": {"place": "Tehran", "order": 2}},
+            ],
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_resolve_web_dist_prefers_env_then_web_dist_then_local_vite_dist(
+    tmp_path, monkeypatch
+):
+    from app.api import _WEB_DIST, _resolve_web_dist
+
+    if _WEB_DIST is not None:
+        with TestClient(app) as web_client:
+            response = web_client.get("/?plan=07c908ce-922d-4f9e-9741-2b0964ad082c-sa")
+        assert response.status_code == 200
+        assert "text/html" in response.headers["content-type"]
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("app.api._ROOT", tmp_path)
+    monkeypatch.delenv("LOADZA_WEB", raising=False)
+    assert _resolve_web_dist() is None
+
+    (tmp_path / "web" / "dist").mkdir(parents=True)
+    assert _resolve_web_dist() == (tmp_path / "web" / "dist").resolve()
+
+    (tmp_path / "web-dist").mkdir()
+    assert _resolve_web_dist() == (tmp_path / "web-dist").resolve()
+
+    custom = tmp_path / "custom-dist"
+    custom.mkdir()
+    monkeypatch.setenv("LOADZA_WEB", str(custom))
+    assert _resolve_web_dist() == custom.resolve()
 
 
 def test_store_round_trips_a_job_exactly(tmp_path, job):

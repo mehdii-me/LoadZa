@@ -22,7 +22,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
 
-from core.models import Job, Plan
+from core.models import Job, Plan, Stop
 from core.validator import validate
 from tools.view import INK_MUTED, INK_PRIMARY, INK_SECONDARY, SURFACE, stop_style
 
@@ -50,20 +50,21 @@ def _draw_breakdown(figure, job: Job, plan: Plan, top: float) -> None:
     actually has.
     """
     weights = {item.uid: item.weight_g for item in job.items}
-    by_stop: dict[int, tuple[int, int]] = {}
+    by_stop: dict[str, tuple[Stop, int, int]] = {}
     for p in plan.placements:
-        boxes, weight = by_stop.get(p.stop, (0, 0))
-        by_stop[p.stop] = (boxes + 1, weight + weights[p.item_uid])
+        _, boxes, weight = by_stop.get(p.stop.place, (p.stop, 0, 0))
+        by_stop[p.stop.place] = (p.stop, boxes + 1, weight + weights[p.item_uid])
 
     figure.text(0.06, top, "BY STOP", fontsize=7, color=INK_MUTED)
     y = top - 0.019
-    for stop in sorted(by_stop):
-        boxes, weight = by_stop[stop]
+    for stop, boxes, weight in sorted(
+        by_stop.values(), key=lambda entry: (entry[0].order, entry[0].place)
+    ):
         colour, _ = stop_style(stop)
         figure.text(0.062, y, "■", fontsize=8, color=colour, va="center")
         figure.text(
             0.082, y,
-            f"stop {stop}   {boxes} boxes   {weight / 1e6:.2f} t",
+            f"stop {stop.order} ({stop.place})   {boxes} boxes   {weight / 1e6:.2f} t",
             fontsize=8, color=INK_SECONDARY, va="center",
         )
         y -= 0.017
@@ -86,7 +87,7 @@ def pick_list_rows(job: Job, plan: Plan) -> list[list[str]]:
     inner = job.vehicle.inner
     return [
         [
-            str(p.seq), p.sku, str(p.stop),
+            str(p.seq), p.sku, f"{p.stop.order}: {p.stop.place}",
             f"{p.dims.l}×{p.dims.w}×{p.dims.h}",
             p.orientation.name,
             f"{p.pos.x}, {p.pos.y}, {p.pos.z}",
@@ -191,7 +192,10 @@ def loading_plan_pdf(job: Job, plan: Plan, out: Path | BinaryIO) -> Path | Binar
         side.set_title("side elevation", loc="left", fontsize=8, color=INK_SECONDARY)
         top.set_title("top view", loc="left", fontsize=8, color=INK_SECONDARY)
 
-        stops = sorted({p.stop for p in plan.placements})
+        stops = sorted(
+            {p.stop for p in plan.placements},
+            key=lambda s: (s.order, s.place),
+        )
         if len(stops) > 1:
             from matplotlib.patches import Patch
 
@@ -200,7 +204,7 @@ def loading_plan_pdf(job: Job, plan: Plan, out: Path | BinaryIO) -> Path | Binar
             side.legend(
                 handles=[
                     Patch(facecolor=stop_style(s)[0], hatch=stop_style(s)[1] or None,
-                          edgecolor=SURFACE, label=f"stop {s}")
+                          edgecolor=SURFACE, label=f"{s.order}. {s.place}")
                     for s in stops
                 ],
                 loc="lower right", bbox_to_anchor=(1.0, 1.01), frameon=False,
@@ -241,7 +245,7 @@ def loading_plan_pdf(job: Job, plan: Plan, out: Path | BinaryIO) -> Path | Binar
                 table = axes.table(
                     cellText=page, colLabels=headers, loc="upper center",
                     cellLoc="left", colLoc="left",
-                    colWidths=[0.06, 0.20, 0.07, 0.20, 0.09, 0.24, 0.11],
+                    colWidths=[0.05, 0.18, 0.13, 0.18, 0.08, 0.23, 0.11],
                 )
                 table.auto_set_font_size(False)
                 table.set_fontsize(7.5)
@@ -309,7 +313,7 @@ def item_list_xlsx(job: Job, plan: Plan, out: Path | BinaryIO) -> Path | BinaryI
 
     sheet = book.create_sheet("Pick list")
     headers = [
-        "Order", "SKU", "Stop", "Length mm", "Width mm", "Height mm",
+        "Order", "SKU", "Stop Place", "Stop Order", "Length mm", "Width mm", "Height mm",
         "X mm", "Y mm", "Z mm", "Orientation", "To doors mm",
     ]
     header_fill = PatternFill("solid", fgColor="EFEEEA")
@@ -320,7 +324,7 @@ def item_list_xlsx(job: Job, plan: Plan, out: Path | BinaryIO) -> Path | BinaryI
         cell.alignment = Alignment(horizontal="left")
     for row, p in enumerate(plan.placements, start=2):
         values = [
-            p.seq, p.sku, p.stop,
+            p.seq, p.sku, p.stop.place, p.stop.order,
             p.dims.l, p.dims.w, p.dims.h,
             p.pos.x, p.pos.y, p.pos.z,
             p.orientation.name,

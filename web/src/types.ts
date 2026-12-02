@@ -17,6 +17,11 @@ export interface Vehicle {
   min_support_ratio: number
 }
 
+export interface Stop {
+  place: string
+  order: number
+}
+
 export interface Placement {
   seq: number
   item_uid: string
@@ -24,7 +29,7 @@ export interface Placement {
   pos_mm: { x: number; y: number; z: number }
   dims_mm: Dims
   orientation: string
-  stop: number
+  stop: Stop
 }
 
 export interface Metrics {

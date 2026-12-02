@@ -16,7 +16,7 @@ from pathlib import Path
 
 from core import catalog
 from core.io import save_job
-from core.models import Item, Job
+from core.models import Item, Job, Stop
 
 #: Relative frequencies per scenario. Freight is not uniform: a pallet load has
 #: few distinct types and many instances, a parcel load is the opposite.
@@ -82,7 +82,14 @@ def generate(
             ):
                 break
             continue
-        items.append(Item(uid=str(uid), type=item_type, stop=1 + uid % stops))
+        order = 1 + uid % stops
+        items.append(
+            Item(
+                uid=str(uid),
+                type=item_type,
+                stop=Stop(place=f"Stop {order}", order=order),
+            )
+        )
         volume += item_type.dims.volume
         weight += item_type.weight_g
         uid += 1

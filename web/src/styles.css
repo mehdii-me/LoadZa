@@ -28,6 +28,17 @@ body {
   height: 100vh;
 }
 
+.app.app-view {
+  display: flex;
+  flex-direction: column;
+}
+
+.app.app-view > main,
+.app.app-view > .scroller {
+  flex: 1;
+  min-height: 0;
+}
+
 header {
   display: flex;
   align-items: center;
@@ -394,8 +405,12 @@ input[type='number'],
 }
 
 .lines td:nth-child(2) input,
-.lines td:nth-child(3) input {
+.lines td:nth-child(4) input {
   width: 5rem;
+}
+
+.lines td:nth-child(3) input {
+  width: 8.5rem;
 }
 
 .lines select {

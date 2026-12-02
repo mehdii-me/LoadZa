@@ -26,7 +26,7 @@ export const STRINGS = {
   },
   'common.loading': { en: 'loading…', tr: 'yükleniyor…' },
   'common.items': { en: 'items', tr: 'kalem' },
-  'common.stop': { en: 'stop {n}', tr: 'durak {n}' },
+  'common.stop': { en: '{n}. {place}', tr: '{n}. {place}' },
 
   'scene.doors': { en: 'doors', tr: 'kapılar' },
 
@@ -97,6 +97,20 @@ export const STRINGS = {
   'form.colItem': { en: 'item', tr: 'kalem' },
   'form.colQty': { en: 'qty', tr: 'adet' },
   'form.colStop': { en: 'stop', tr: 'durak' },
+  'form.colStopPlace': { en: 'stop place', tr: 'durak yeri' },
+  'form.colStopOrder': { en: 'stop order', tr: 'durak sırası' },
+  'form.stopPlaceRequired': {
+    en: 'every item must have a stop place',
+    tr: 'her kalem için bir durak yeri girilmelidir',
+  },
+  'form.stopConflictOrder': {
+    en: 'stop order {order} cannot have multiple places',
+    tr: 'aynı durak sırası ({order}) farklı yerlere atanamaz',
+  },
+  'form.stopConflictPlace': {
+    en: 'stop place "{place}" cannot have multiple orders',
+    tr: 'aynı durak yeri ("{place}") farklı sıralara atanamaz',
+  },
   'form.fragile': { en: 'fragile', tr: 'kırılgan' },
   'form.thisSideUp': { en: 'this side up', tr: 'bu yüz üste' },
   'form.addLine': { en: '+ add line', tr: '+ satır ekle' },

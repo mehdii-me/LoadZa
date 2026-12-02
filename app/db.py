@@ -37,6 +37,7 @@ from core.models import (
     Placement,
     Plan,
     Pos,
+    Stop,
     Unplaced,
 )
 
@@ -63,7 +64,8 @@ CREATE TABLE IF NOT EXISTS job_item (
     job_id        TEXT NOT NULL REFERENCES job(id) ON DELETE CASCADE,
     uid           TEXT NOT NULL,
     sku           TEXT NOT NULL REFERENCES item_type(sku),
-    stop          INTEGER NOT NULL DEFAULT 1,
+    stop_place    TEXT NOT NULL DEFAULT 'Stop 1',
+    stop_order    INTEGER NOT NULL DEFAULT 1,
     UNIQUE (job_id, uid)
 );
 
@@ -92,12 +94,47 @@ CREATE TABLE IF NOT EXISTS placement (
     x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL,
     l INTEGER NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL,
     orientation   TEXT NOT NULL,
-    stop          INTEGER NOT NULL DEFAULT 1
+    stop_place    TEXT NOT NULL DEFAULT 'Stop 1',
+    stop_order    INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE INDEX IF NOT EXISTS placement_by_plan ON placement(plan_id, seq);
 CREATE INDEX IF NOT EXISTS plan_by_job ON plan(job_id, created_at);
 """
+
+
+def _migrate_stop_columns(
+    connection: sqlite3.Connection,
+    table: str,
+    uid_column: str,
+    create_sql: str,
+    columns: tuple[str, ...],
+) -> None:
+    """Split legacy integer ``stop`` column into ``stop_place`` and ``stop_order``."""
+    column_names = {
+        row["name"] for row in connection.execute(f"PRAGMA table_info({table})")
+    }
+    if "stop_place" in column_names or "stop" not in column_names:
+        return
+
+    legacy_table = f"{table}_stop_legacy"
+    connection.execute(f"ALTER TABLE {table} RENAME TO {legacy_table}")
+    connection.execute(create_sql)
+    target_names = ", ".join((*columns, "stop_place", "stop_order"))
+    selected = ", ".join(
+        [
+            *(
+                f"CAST({name} AS TEXT)" if name == uid_column else name
+                for name in columns
+            ),
+            "'Stop ' || stop",
+            "stop",
+        ]
+    )
+    connection.execute(
+        f"INSERT INTO {table} ({target_names}) SELECT {selected} FROM {legacy_table}"
+    )
+    connection.execute(f"DROP TABLE {legacy_table}")
 
 
 def _migrate_uid_column(
@@ -156,33 +193,59 @@ class Store:
             connection.close()
 
     def initialise(self) -> None:
+        job_item_sql = (
+            "CREATE TABLE job_item ("
+            "id INTEGER PRIMARY KEY, job_id TEXT NOT NULL REFERENCES job(id) "
+            "ON DELETE CASCADE, uid TEXT NOT NULL, sku TEXT NOT NULL "
+            "REFERENCES item_type(sku), "
+            "stop_place TEXT NOT NULL DEFAULT 'Stop 1', "
+            "stop_order INTEGER NOT NULL DEFAULT 1, "
+            "UNIQUE (job_id, uid))"
+        )
+        placement_sql = (
+            "CREATE TABLE placement ("
+            "id INTEGER PRIMARY KEY, plan_id TEXT NOT NULL REFERENCES plan(id) "
+            "ON DELETE CASCADE, seq INTEGER NOT NULL, item_uid TEXT NOT NULL, "
+            "sku TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, "
+            "z INTEGER NOT NULL, l INTEGER NOT NULL, w INTEGER NOT NULL, "
+            "h INTEGER NOT NULL, orientation TEXT NOT NULL, "
+            "stop_place TEXT NOT NULL DEFAULT 'Stop 1', "
+            "stop_order INTEGER NOT NULL DEFAULT 1)"
+        )
         with self.connect() as connection:
             connection.executescript(SCHEMA)
+            _migrate_stop_columns(
+                connection,
+                "job_item",
+                "uid",
+                job_item_sql,
+                ("id", "job_id", "uid", "sku"),
+            )
+            _migrate_stop_columns(
+                connection,
+                "placement",
+                "item_uid",
+                placement_sql,
+                (
+                    "id", "plan_id", "seq", "item_uid", "sku", "x", "y", "z",
+                    "l", "w", "h", "orientation",
+                ),
+            )
             _migrate_uid_column(
                 connection,
                 "job_item",
                 "uid",
-                "CREATE TABLE job_item ("
-                "id INTEGER PRIMARY KEY, job_id TEXT NOT NULL REFERENCES job(id) "
-                "ON DELETE CASCADE, uid TEXT NOT NULL, sku TEXT NOT NULL "
-                "REFERENCES item_type(sku), stop INTEGER NOT NULL DEFAULT 1, "
-                "UNIQUE (job_id, uid))",
-                ("id", "job_id", "uid", "sku", "stop"),
+                job_item_sql,
+                ("id", "job_id", "uid", "sku", "stop_place", "stop_order"),
             )
             _migrate_uid_column(
                 connection,
                 "placement",
                 "item_uid",
-                "CREATE TABLE placement ("
-                "id INTEGER PRIMARY KEY, plan_id TEXT NOT NULL REFERENCES plan(id) "
-                "ON DELETE CASCADE, seq INTEGER NOT NULL, item_uid TEXT NOT NULL, "
-                "sku TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, "
-                "z INTEGER NOT NULL, l INTEGER NOT NULL, w INTEGER NOT NULL, "
-                "h INTEGER NOT NULL, orientation TEXT NOT NULL, "
-                "stop INTEGER NOT NULL DEFAULT 1)",
+                placement_sql,
                 (
                     "id", "plan_id", "seq", "item_uid", "sku", "x", "y", "z",
-                    "l", "w", "h", "orientation", "stop",
+                    "l", "w", "h", "orientation", "stop_place", "stop_order",
                 ),
             )
             connection.execute(
@@ -209,8 +272,12 @@ class Store:
             )
             connection.execute("DELETE FROM job_item WHERE job_id = ?", (job.job_id,))
             connection.executemany(
-                "INSERT INTO job_item (job_id, uid, sku, stop) VALUES (?, ?, ?, ?)",
-                [(job.job_id, item.uid, item.type.sku, item.stop) for item in job.items],
+                "INSERT INTO job_item (job_id, uid, sku, stop_place, stop_order) "
+                "VALUES (?, ?, ?, ?, ?)",
+                [
+                    (job.job_id, item.uid, item.type.sku, item.stop.place, item.stop.order)
+                    for item in job.items
+                ],
             )
 
     def load_job(self, job_id: str) -> Job:
@@ -231,13 +298,18 @@ class Store:
                 for r in connection.execute("SELECT sku, spec_json FROM item_type")
             }
             items = tuple(
-                Item(uid=r["uid"], type=types[r["sku"]], stop=r["stop"])
+                Item(
+                    uid=r["uid"],
+                    type=types[r["sku"]],
+                    stop=Stop(place=r["stop_place"], order=r["stop_order"]),
+                )
                 # Insertion order, not uid order. The two differ -- a job read
                 # from a file arrives grouped by sku -- and the annealing pass
                 # uses the job's own sequence as its starting permutation, so a
                 # job that came back reordered would search from somewhere else.
                 for r in connection.execute(
-                    "SELECT uid, sku, stop FROM job_item WHERE job_id = ? ORDER BY id",
+                    "SELECT uid, sku, stop_place, stop_order "
+                    "FROM job_item WHERE job_id = ? ORDER BY id",
                     (job_id,),
                 )
             )
@@ -290,13 +362,14 @@ class Store:
             connection.execute("DELETE FROM placement WHERE plan_id = ?", (plan.plan_id,))
             connection.executemany(
                 "INSERT INTO placement (plan_id, seq, item_uid, sku, x, y, z, l, w, h, "
-                " orientation, stop) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " orientation, stop_place, stop_order) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     (
                         plan.plan_id, p.seq, p.item_uid, p.sku,
                         p.pos.x, p.pos.y, p.pos.z,
                         p.dims.l, p.dims.w, p.dims.h,
-                        p.orientation.name, p.stop,
+                        p.orientation.name, p.stop.place, p.stop.order,
                     )
                     for p in plan.placements
                 ],
@@ -323,7 +396,7 @@ class Store:
                     pos=Pos(p["x"], p["y"], p["z"]),
                     dims=Dims(p["l"], p["w"], p["h"]),
                     orientation=Orientation[p["orientation"]],
-                    stop=p["stop"],
+                    stop=Stop(place=p["stop_place"], order=p["stop_order"]),
                 )
                 for p in connection.execute(
                     "SELECT * FROM placement WHERE plan_id = ? ORDER BY seq", (plan_id,)

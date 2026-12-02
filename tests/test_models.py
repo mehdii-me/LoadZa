@@ -10,12 +10,15 @@ from core.models import (
     ALL_ORIENTATIONS,
     UPRIGHT_ORIENTATIONS,
     Dims,
+    Item,
     ItemType,
+    Job,
     Metrics,
     Orientation,
     Placement,
     Plan,
     Pos,
+    Stop,
     Unplaced,
     rotate,
 )
@@ -94,9 +97,9 @@ def test_job_json_round_trip():
     assert restored.vehicle == job.vehicle
     assert len(restored.items) == len(job.items)
     assert restored.total_volume == job.total_volume
-    # Item order is regrouped by (sku, stop) on the way out, so compare as bags.
-    assert sorted((i.sku, i.stop) for i in restored.items) == sorted(
-        (i.sku, i.stop) for i in job.items
+    # Item order is regrouped by (sku, stop.place) on the way out, so compare as bags.
+    assert sorted((i.sku, i.stop.order, i.stop.place) for i in restored.items) == sorted(
+        (i.sku, i.stop.order, i.stop.place) for i in job.items
     )
 
 
@@ -115,7 +118,10 @@ def test_job_documents_without_uids_still_load():
     document = {
         "job_id": "manual",
         "vehicle": {"code": "CNT-20DV"},
-        "items": [{"sku": "BOX-M", "qty": 3}, {"sku": "BOX-S", "qty": 2}],
+        "items": [
+            {"sku": "BOX-M", "qty": 3, "stop": {"place": "Stop 1", "order": 1}},
+            {"sku": "BOX-S", "qty": 2, "stop": {"place": "Stop 1", "order": 1}},
+        ],
     }
     job = job_from_dict(document)
     assert [i.uid for i in job.items] == ["0", "1", "2", "3", "4"]
@@ -125,7 +131,14 @@ def test_numeric_uids_are_normalized_to_strings():
     document = {
         "job_id": "numeric-uids",
         "vehicle": {"code": "CNT-20DV"},
-        "items": [{"sku": "BOX-M", "qty": 3, "uids": [0, 1, 2]}],
+        "items": [
+            {
+                "sku": "BOX-M",
+                "qty": 3,
+                "stop": {"place": "Stop 1", "order": 1},
+                "uids": [0, 1, 2],
+            }
+        ],
     }
     assert [item.uid for item in job_from_dict(document).items] == ["0", "1", "2"]
 
@@ -142,7 +155,14 @@ def test_external_string_uids_are_preserved(uids):
     document = {
         "job_id": "external-uids",
         "vehicle": {"code": "CNT-20DV"},
-        "items": [{"sku": "BOX-M", "qty": 2, "uids": uids}],
+        "items": [
+            {
+                "sku": "BOX-M",
+                "qty": 2,
+                "stop": {"place": "Stop 1", "order": 1},
+                "uids": uids,
+            }
+        ],
     }
     assert [item.uid for item in job_from_dict(document).items] == uids
 
@@ -152,8 +172,13 @@ def test_explicit_uids_do_not_change_automatic_uid_generation():
         "job_id": "mixed-uids",
         "vehicle": {"code": "CNT-20DV"},
         "items": [
-            {"sku": "BOX-M", "qty": 1, "uids": ["external-id"]},
-            {"sku": "BOX-S", "qty": 2},
+            {
+                "sku": "BOX-M",
+                "qty": 1,
+                "stop": {"place": "Stop 1", "order": 1},
+                "uids": ["external-id"],
+            },
+            {"sku": "BOX-S", "qty": 2, "stop": {"place": "Stop 1", "order": 1}},
         ],
     }
     assert [item.uid for item in job_from_dict(document).items] == [
@@ -166,8 +191,18 @@ def test_conflicting_uids_are_rejected():
         "job_id": "clash",
         "vehicle": {"code": "CNT-20DV"},
         "items": [
-            {"sku": "BOX-M", "qty": 2, "uids": [0, 1]},
-            {"sku": "BOX-S", "qty": 2, "uids": [1, 2]},
+            {
+                "sku": "BOX-M",
+                "qty": 2,
+                "stop": {"place": "Stop 1", "order": 1},
+                "uids": [0, 1],
+            },
+            {
+                "sku": "BOX-S",
+                "qty": 2,
+                "stop": {"place": "Stop 1", "order": 1},
+                "uids": [1, 2],
+            },
         ],
     }
     with pytest.raises(ValueError, match="duplicate"):
@@ -179,7 +214,14 @@ def test_duplicate_string_uids_are_rejected():
     document = {
         "job_id": "duplicate-guid",
         "vehicle": {"code": "CNT-20DV"},
-        "items": [{"sku": "BOX-M", "qty": 2, "uids": [duplicate, duplicate]}],
+        "items": [
+            {
+                "sku": "BOX-M",
+                "qty": 2,
+                "stop": {"place": "Stop 1", "order": 1},
+                "uids": [duplicate, duplicate],
+            }
+        ],
     }
     with pytest.raises(ValueError, match="duplicate item uids"):
         job_from_dict(document)
@@ -189,10 +231,76 @@ def test_uid_count_must_match_quantity():
     document = {
         "job_id": "short",
         "vehicle": {"code": "CNT-20DV"},
-        "items": [{"sku": "BOX-M", "qty": 5, "uids": [0, 1]}],
+        "items": [
+            {
+                "sku": "BOX-M",
+                "qty": 5,
+                "stop": {"place": "Stop 1", "order": 1},
+                "uids": [0, 1],
+            }
+        ],
     }
     with pytest.raises(ValueError, match="uids"):
         job_from_dict(document)
+
+
+def test_stop_validation_and_place_grouping():
+    with pytest.raises(ValueError, match="non-empty"):
+        Stop(place="   ", order=1)
+    with pytest.raises(TypeError, match="integer"):
+        Stop(place="Tehran", order=True)  # type: ignore[arg-type]
+
+    box = catalog.item_type("BOX-M")
+    with pytest.raises(ValueError, match="conflicting places"):
+        Job(
+            job_id="bad-order",
+            vehicle=catalog.vehicle("CNT-20DV"),
+            items=(
+                Item(uid="0", type=box, stop=Stop(place="Tehran", order=1)),
+                Item(uid="1", type=box, stop=Stop(place="Tabriz", order=1)),
+            ),
+        )
+    with pytest.raises(ValueError, match="conflicting orders"):
+        Job(
+            job_id="bad-place",
+            vehicle=catalog.vehicle("CNT-20DV"),
+            items=(
+                Item(uid="0", type=box, stop=Stop(place="Tehran", order=1)),
+                Item(uid="1", type=box, stop=Stop(place="Tehran", order=2)),
+            ),
+        )
+
+    job = Job(
+        job_id="grouped",
+        vehicle=catalog.vehicle("CNT-20DV"),
+        items=(
+            Item(uid="0", type=box, stop=Stop(place="Tehran", order=1)),
+            Item(uid="1", type=box, stop=Stop(place="Tehran", order=1)),
+            Item(uid="2", type=box, stop=Stop(place="Tabriz", order=2)),
+        ),
+    )
+    serialised = job_to_dict(job)
+    assert serialised["items"] == [
+        {
+            "sku": "BOX-M",
+            "qty": 2,
+            "stop": {"place": "Tehran", "order": 1},
+            "uids": ["0", "1"],
+        },
+        {
+            "sku": "BOX-M",
+            "qty": 1,
+            "stop": {"place": "Tabriz", "order": 2},
+            "uids": ["2"],
+        },
+    ]
+
+    with pytest.raises((TypeError, KeyError)):
+        job_from_dict({
+            "job_id": "legacy-int-stop",
+            "vehicle": {"code": "CNT-20DV"},
+            "items": [{"sku": "BOX-M", "qty": 1, "stop": 1}],
+        })
 
 
 def test_plan_json_round_trip():
@@ -209,7 +317,7 @@ def test_plan_json_round_trip():
                 pos=Pos(0, 0, 0),
                 dims=Dims(1200, 800, 1450),
                 orientation=Orientation.LWH,
-                stop=2,
+                stop=Stop(place="Stop 2", order=2),
             ),
         ),
         unplaced=(Unplaced(item_uid="1", sku="BOX-M", reason="volume"),),

@@ -52,10 +52,10 @@ function Boxes({ placements, selected, onSelect, transparent }: BoxesProps) {
           >
             <boxGeometry args={[w, h, d]} />
             <meshLambertMaterial
-              color={isSelected ? '#ffffff' : stopColour(p.stop)}
+              color={isSelected ? '#ffffff' : stopColour(p.stop.order)}
               transparent={transparent}
               opacity={transparent ? 0.42 : 1}
-              emissive={isSelected ? stopColour(p.stop) : '#000000'}
+              emissive={isSelected ? stopColour(p.stop.order) : '#000000'}
               emissiveIntensity={isSelected ? 0.85 : 0}
             />
             {/* A surface-coloured edge is the gap: without it a wall of boxes

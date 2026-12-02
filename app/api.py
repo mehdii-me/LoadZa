@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse
 from app.db import NotFound, Store
 from app.schemas import (
     AssignRequest,
+    CreateJobRequest,
     JobSummary,
     PlanSummary,
     SolveRequest,
@@ -85,13 +86,19 @@ def list_jobs(store: Store = Depends(get_store)) -> list[dict]:
 
 
 @app.post("/jobs", status_code=201, response_model=JobSummary)
-def create_job(document: dict[str, Any], store: Store = Depends(get_store)) -> dict:
+def create_job(request: CreateJobRequest, store: Store = Depends(get_store)) -> dict:
+    document = {
+        "job_id": request.job_id,
+        "vehicle": request.vehicle,
+        "item_types": request.item_types,
+        "items": [item.model_dump(exclude_none=True) for item in request.items],
+    }
     try:
         job = job_from_dict(document)
     except (KeyError, ValueError, TypeError) as error:
         raise HTTPException(422, f"malformed job: {error}") from error
 
-    store.save_job(job, note=document.get("note"))
+    store.save_job(job, note=request.note)
     return {
         "job_id": job.job_id,
         "vehicle_code": job.vehicle.code,
@@ -99,7 +106,7 @@ def create_job(document: dict[str, Any], store: Store = Depends(get_store)) -> d
         "created_at": next(
             row["created_at"] for row in store.list_jobs() if row["job_id"] == job.job_id
         ),
-        "note": document.get("note"),
+        "note": request.note,
     }
 
 
@@ -348,8 +355,26 @@ def _not_found(_request, error: NotFound) -> JSONResponse:
 # Mounted last, so every route above still wins; the viewer's assets are
 # referenced relatively, which is what lets it sit at the root here and under a
 # subpath on a static host without rebuilding.
-_WEB_DIST = Path(os.environ.get("LOADZA_WEB", "web-dist"))
-if _WEB_DIST.is_dir():
+_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _resolve_web_dist() -> Path | None:
+    if configured := os.environ.get("LOADZA_WEB"):
+        path = Path(configured)
+        return path.resolve() if path.is_dir() else None
+    for candidate in (
+        Path("web-dist"),
+        Path("web/dist"),
+        _ROOT / "web-dist",
+        _ROOT / "web/dist",
+    ):
+        if candidate.is_dir():
+            return candidate.resolve()
+    return None
+
+
+_WEB_DIST = _resolve_web_dist()
+if _WEB_DIST is not None:
     from fastapi.staticfiles import StaticFiles
 
     app.mount("/", StaticFiles(directory=_WEB_DIST, html=True), name="web")

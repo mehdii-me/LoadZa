@@ -1,7 +1,7 @@
 import { useT } from './i18n'
 import { stopColour } from './palette'
 import { checked, isValid, violationList } from './types'
-import type { Placement, Plan } from './types'
+import type { Placement, Plan, Stop } from './types'
 
 function pct(value: number): string {
   return `${(value * 100).toFixed(1)}%`
@@ -68,15 +68,15 @@ export function Metrics({ plan }: { plan: Plan }) {
   )
 }
 
-export function Legend({ stops }: { stops: number[] }) {
+export function Legend({ stops }: { stops: Stop[] }) {
   const { t } = useT()
   if (stops.length < 2) return null
   return (
     <div className="legend">
       {stops.map((stop) => (
-        <span key={stop}>
-          <i style={{ background: stopColour(stop) }} />
-          {t('common.stop', { n: stop })}
+        <span key={stop.place}>
+          <i style={{ background: stopColour(stop.order) }} />
+          {t('common.stop', { n: stop.order, place: stop.place })}
         </span>
       ))}
     </div>
@@ -109,8 +109,8 @@ export function Detail({
         <tr>
           <th>{t('detail.stop')}</th>
           <td>
-            <i className="swatch" style={{ background: stopColour(placement.stop) }} />
-            {placement.stop}
+            <i className="swatch" style={{ background: stopColour(placement.stop.order) }} />
+            {placement.stop.place} (#{placement.stop.order})
           </td>
         </tr>
         <tr>

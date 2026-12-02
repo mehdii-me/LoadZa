@@ -21,7 +21,7 @@ import argparse
 from pathlib import Path
 
 from core.io import load_job, load_plan
-from core.models import Job, Plan
+from core.models import Job, Plan, Stop
 from core.validator import validate
 
 # Validated categorical slots 1-3 (light surface #fcfcfb, all-pairs clean).
@@ -36,9 +36,10 @@ INK_MUTED = "#898781"
 BASELINE = "#c3c2b7"
 
 
-def stop_style(stop: int) -> tuple[str, str]:
+def stop_style(stop: int | Stop) -> tuple[str, str]:
     """(fill, hatch) for a delivery stop, 1-based."""
-    index = max(stop - 1, 0)
+    order = stop.order if isinstance(stop, Stop) else stop
+    index = max(order - 1, 0)
     colour = STOP_COLOURS[index % len(STOP_COLOURS)]
     hatch = HATCHES[min(index // len(STOP_COLOURS), len(HATCHES) - 1)]
     return colour, hatch
@@ -201,14 +202,14 @@ def render(job: Job, plan: Plan, out: Path, label: str = "sku") -> Path:
     fig.text(0.02, 0.02, f"{plan.algorithm}   ·   doors at x = {inner.l} mm",
              color=INK_MUTED, fontsize=7, ha="left")
 
-    stops = sorted({p.stop for p in plan.placements})
+    stops = sorted({p.stop for p in plan.placements}, key=lambda s: (s.order, s.place))
     if len(stops) > 1:
         handles = []
         for stop in stops:
             colour, hatch = stop_style(stop)
             handles.append(
                 Patch(facecolor=colour, hatch=hatch or None,
-                      edgecolor=SURFACE, label=f"stop {stop}")
+                      edgecolor=SURFACE, label=f"{stop.order}. {stop.place}")
             )
         side.legend(handles=handles, loc="upper right", frameon=False,
                     fontsize=7, labelcolor=INK_SECONDARY, ncols=len(stops))

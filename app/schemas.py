@@ -15,13 +15,55 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
+from core.models import Stop, validate_stops
 from core.solver_ep import ITEM_ORDERS, SCORERS
 
 #: A search longer than this is a background job, not an HTTP request. Without
 #: a cap a single call can hold a worker for as long as the caller likes.
 MAX_ANNEAL_SECONDS = 60.0
+
+
+class CreateItemStopRequest(BaseModel):
+    """Delivery stop on a job item line."""
+
+    place: str
+    order: StrictInt
+
+    @field_validator("place")
+    @classmethod
+    def _non_empty_place(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("place must not be blank")
+        return value
+
+
+class CreateJobItemRequest(BaseModel):
+    """One cargo line in a Create Job request."""
+
+    sku: str
+    qty: StrictInt | None = Field(default=None, ge=1)
+    stop: CreateItemStopRequest
+    uids: list[str | StrictInt] | None = None
+
+
+class CreateJobRequest(BaseModel):
+    """Input payload for the Create Job endpoint."""
+
+    job_id: str
+    vehicle: dict[str, Any]
+    item_types: list[dict[str, Any]] = Field(default_factory=list)
+    items: list[CreateJobItemRequest]
+    note: str | None = None
+
+    @model_validator(mode="after")
+    def _validate_stop_consistency(self) -> CreateJobRequest:
+        validate_stops(
+            Stop(place=item.stop.place, order=item.stop.order)
+            for item in self.items
+        )
+        return self
 
 
 class SolveRequest(BaseModel):

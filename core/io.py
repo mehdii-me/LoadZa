@@ -29,8 +29,10 @@ from core.models import (
     Placement,
     Plan,
     Pos,
+    Stop,
     Unplaced,
     Vehicle,
+    validate_stops,
 )
 
 # --------------------------------------------------------------------------
@@ -113,13 +115,27 @@ def item_type_from_dict(raw: dict[str, Any]) -> ItemType:
     )
 
 
+def stop_to_dict(stop: Stop) -> dict[str, Any]:
+    return {"place": stop.place, "order": stop.order}
+
+
+def stop_from_dict(raw: Any) -> Stop:
+    if not isinstance(raw, dict):
+        raise TypeError(
+            f"stop must be an object with 'place' and 'order', got {type(raw).__name__}"
+        )
+    if "place" not in raw or "order" not in raw:
+        raise KeyError("stop must include both 'place' and 'order'")
+    return Stop(place=raw["place"], order=raw["order"])
+
+
 # --------------------------------------------------------------------------
 # job
 # --------------------------------------------------------------------------
 
 
 def job_to_dict(job: Job) -> dict[str, Any]:
-    """Collapse item instances back into ``sku`` + ``qty`` lines per stop.
+    """Collapse item instances back into ``sku`` + ``qty`` lines per stop place.
 
     Each line carries the ``uid`` of every instance it stands for. Without them
     a round trip renumbers the items, and since placements refer to items by
@@ -127,18 +143,26 @@ def job_to_dict(job: Job) -> dict[str, Any]:
     it was computed for.
     """
     types: dict[str, ItemType] = {}
-    lines: dict[tuple[str, int], list[str]] = {}
+    lines: dict[tuple[str, str], tuple[Stop, list[str]]] = {}
     for item in job.items:
         types.setdefault(item.type.sku, item.type)
-        lines.setdefault((item.type.sku, item.stop), []).append(item.uid)
+        key = (item.type.sku, item.stop.place)
+        if key not in lines:
+            lines[key] = (item.stop, [])
+        lines[key][1].append(item.uid)
 
     return {
         "job_id": job.job_id,
         "vehicle": vehicle_to_dict(job.vehicle),
         "item_types": [item_type_to_dict(t) for t in types.values()],
         "items": [
-            {"sku": sku, "qty": len(uids), "stop": stop, "uids": uids}
-            for (sku, stop), uids in lines.items()
+            {
+                "sku": sku,
+                "qty": len(uids),
+                "stop": stop_to_dict(stop),
+                "uids": uids,
+            }
+            for (sku, _place), (stop, uids) in lines.items()
         ],
     }
 
@@ -159,13 +183,14 @@ def job_from_dict(raw: dict[str, Any]) -> Job:
     for line in raw["items"]:
         sku = line["sku"]
         item_type = inline.get(sku) or catalog.item_type(sku)
-        stop = int(line.get("stop", 1))
+        stop = stop_from_dict(line["stop"])
         uids = line.get("uids")
+        raw_qty = line.get("qty")
         if uids is None:
-            qty = int(line.get("qty", 1))
+            qty = 1 if raw_qty is None else int(raw_qty)
             uids = [str(uid) for uid in range(next_uid, next_uid + qty)]
             next_uid += len(uids)
-        elif len(uids) != int(line.get("qty", len(uids))):
+        elif len(uids) != (len(uids) if raw_qty is None else int(raw_qty)):
             raise ValueError(
                 f"{sku}: {len(uids)} uids for a quantity of {line['qty']}"
             )
@@ -175,6 +200,7 @@ def job_from_dict(raw: dict[str, Any]) -> Job:
     seen = [item.uid for item in items]
     if len(set(seen)) != len(seen):
         raise ValueError("duplicate item uids in job document")
+    validate_stops(item.stop for item in items)
 
     return Job(
         job_id=raw["job_id"],
@@ -196,7 +222,7 @@ def placement_to_dict(p: Placement) -> dict[str, Any]:
         "pos_mm": {"x": p.pos.x, "y": p.pos.y, "z": p.pos.z},
         "dims_mm": _dims_to_dict(p.dims),
         "orientation": p.orientation.name,
-        "stop": p.stop,
+        "stop": stop_to_dict(p.stop),
     }
 
 
@@ -209,7 +235,7 @@ def placement_from_dict(raw: dict[str, Any]) -> Placement:
         pos=Pos(x=int(pos["x"]), y=int(pos["y"]), z=int(pos["z"])),
         dims=_dims_from_dict(raw["dims_mm"]),
         orientation=Orientation[raw["orientation"]],
-        stop=int(raw.get("stop", 1)),
+        stop=stop_from_dict(raw["stop"]),
     )
 
 

@@ -17,6 +17,7 @@ Design rules (see Obsidian note "LoadZa - Veri Modeli"):
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 
@@ -135,13 +136,49 @@ class ItemType:
 
 
 @dataclass(frozen=True, slots=True)
+class Stop:
+    """Delivery stop: named destination and unloading order."""
+
+    place: str
+    order: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.place, str) or not self.place.strip():
+            raise ValueError("stop place must be a non-empty string")
+        if isinstance(self.order, bool) or not isinstance(self.order, int):
+            raise TypeError(f"stop order must be an integer, got {self.order!r}")
+
+
+DEFAULT_STOP = Stop(place="Stop 1", order=1)
+
+
+def validate_stops(stops: Iterable[Stop]) -> None:
+    """Ensure a 1-to-1 mapping between ``stop.place`` and ``stop.order``."""
+    order_to_place: dict[int, str] = {}
+    place_to_order: dict[str, int] = {}
+    for stop in stops:
+        if stop.order in order_to_place and order_to_place[stop.order] != stop.place:
+            raise ValueError(
+                f"conflicting places for stop order {stop.order}: "
+                f"{order_to_place[stop.order]!r} vs {stop.place!r}"
+            )
+        if stop.place in place_to_order and place_to_order[stop.place] != stop.order:
+            raise ValueError(
+                f"conflicting orders for stop place {stop.place!r}: "
+                f"{place_to_order[stop.place]} vs {stop.order}"
+            )
+        order_to_place[stop.order] = stop.place
+        place_to_order[stop.place] = stop.order
+
+
+@dataclass(frozen=True, slots=True)
 class Item:
     """One physical instance of an :class:`ItemType`."""
 
     uid: str
     type: ItemType
-    #: Delivery stop index, 1-based. Single-drop (always 1) until phase F4.
-    stop: int = 1
+    #: Delivery stop (place and unloading order).
+    stop: Stop = DEFAULT_STOP
 
     @property
     def sku(self) -> str:
@@ -181,7 +218,7 @@ class Placement:
     #: Already rotated: consumers (validator, viewer) must not rotate again.
     dims: Dims
     orientation: Orientation
-    stop: int = 1
+    stop: Stop = DEFAULT_STOP
 
     @property
     def max_corner(self) -> Pos:
@@ -245,6 +282,9 @@ class Job:
     job_id: str
     vehicle: Vehicle
     items: tuple[Item, ...]
+
+    def __post_init__(self) -> None:
+        validate_stops(item.stop for item in self.items)
 
     @property
     def total_volume(self) -> int:

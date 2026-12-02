@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from core.models import (
+    DEFAULT_STOP,
     Dims,
     Item,
     ItemType,
@@ -18,6 +19,7 @@ from core.models import (
     Placement,
     Plan,
     Pos,
+    Stop,
     Vehicle,
 )
 from core.solver_ep import SolverConfig, solve
@@ -51,6 +53,12 @@ def make_plan(job: Job, boxes) -> Plan:
     placements = []
     for seq, entry in enumerate(boxes, start=1):
         uid, sku, pos, dims, orientation, *rest = entry
+        raw_stop = rest[0] if rest else DEFAULT_STOP
+        stop = (
+            raw_stop
+            if isinstance(raw_stop, Stop)
+            else Stop(place=f"Stop {raw_stop}", order=raw_stop)
+        )
         placements.append(
             Placement(
                 seq=seq,
@@ -59,7 +67,7 @@ def make_plan(job: Job, boxes) -> Plan:
                 pos=pos,
                 dims=dims,
                 orientation=orientation,
-                stop=rest[0] if rest else 1,
+                stop=stop,
             )
         )
     return Plan(
