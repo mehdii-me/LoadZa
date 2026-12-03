@@ -84,6 +84,8 @@ export const STRINGS = {
     en: 'no service reachable and no sample bundled',
     tr: 'servise ulaşılamadı ve paketlenmiş örnek yok',
   },
+  'view.hidePanel': { en: 'Collapse panel', tr: 'Paneli daralt' },
+  'view.showPanel': { en: 'Expand panel', tr: 'Paneli genişlet' },
 
   'form.vehicle': { en: 'Vehicle', tr: 'Araç' },
   'form.jobId': { en: 'job id', tr: 'iş adı' },

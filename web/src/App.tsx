@@ -36,6 +36,7 @@ export default function App() {
   const [visible, setVisible] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
+  const [panelOpen, setPanelOpen] = useState(false)
 
   const t = useCallback(
     (key: Key, vars?: Record<string, string | number>) => translate(lang, key, vars),
@@ -210,39 +211,53 @@ export default function App() {
 
       {tab === 'view' && plan && (
         <>
-          <main>
-            <Canvas
-              camera={{ position: [10, 7, 9], fov: 42, near: 0.05, far: 400 }}
-              style={{ background: SURFACE }}
-              onPointerMissed={() => setSelected(null)}
-            >
-              <Scene
-                plan={plan}
-                visibleCount={visible}
-                selected={selected}
-                onSelect={setSelected}
-                transparent={false}
-                doorLabel={t('scene.doors')}
-              />
-            </Canvas>
+          <main className={panelOpen ? undefined : 'panel-collapsed'}>
+            <div className="canvas-wrap">
+              <Canvas
+                camera={{ position: [10, 7, 9], fov: 42, near: 0.05, far: 400 }}
+                style={{ background: SURFACE }}
+                onPointerMissed={() => setSelected(null)}
+              >
+                <Scene
+                  plan={plan}
+                  visibleCount={visible}
+                  selected={selected}
+                  onSelect={setSelected}
+                  transparent={false}
+                  doorLabel={t('scene.doors')}
+                />
+              </Canvas>
+              <button
+                type="button"
+                className="aside-toggle"
+                onClick={() => setPanelOpen((open) => !open)}
+                aria-expanded={panelOpen}
+                aria-label={panelOpen ? t('view.hidePanel') : t('view.showPanel')}
+                title={panelOpen ? t('view.hidePanel') : t('view.showPanel')}
+              >
+                <PanelToggleIcon open={panelOpen} />
+              </button>
+            </div>
 
-            <aside>
-              <Metrics plan={plan} />
-              <Legend stops={stops} />
-              <section className="panel-card">
-                <h2>{t('view.selection')}</h2>
-                <Detail placement={selectedPlacement} />
-              </section>
-              <LeftBehind unplaced={plan.unplaced} />
-              {offline && (
-                <section className="mud-alert mud-alert-info">
-                  <h2>{t('view.demoMode')}</h2>
-                  <p className="hint">
-                    {t('view.demoModeDetail', { cmd: 'uvicorn app.api:app' })}
-                  </p>
+            {panelOpen && (
+              <aside>
+                <Metrics plan={plan} />
+                <Legend stops={stops} />
+                <section className="panel-card">
+                  <h2>{t('view.selection')}</h2>
+                  <Detail placement={selectedPlacement} />
                 </section>
-              )}
-            </aside>
+                <LeftBehind unplaced={plan.unplaced} />
+                {offline && (
+                  <section className="mud-alert mud-alert-info">
+                    <h2>{t('view.demoMode')}</h2>
+                    <p className="hint">
+                      {t('view.demoModeDetail', { cmd: 'uvicorn app.api:app' })}
+                    </p>
+                  </section>
+                )}
+              </aside>
+            )}
           </main>
 
           <footer>
@@ -300,6 +315,18 @@ function PlaybackIcon({ playing, finished }: { playing: boolean; finished: boole
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M8 5v14l11-7z" />
+    </svg>
+  )
+}
+
+function PanelToggleIcon({ open }: { open: boolean }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      {open ? (
+        <path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z" />
+      ) : (
+        <path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z" />
+      )}
     </svg>
   )
 }
