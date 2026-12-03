@@ -105,10 +105,14 @@ export function Detail({ placement }: { placement: Placement | null }) {
     <table className="detail">
       <tbody>
         <tr>
-          <th>{t('detail.sku')}</th>
+          <th>{t('detail.reference')}</th>
           <td>
-            <strong>{placement.sku}</strong>
+            <strong>{extractItemCode(placement.item_uid) ?? placement.item_uid}</strong>
           </td>
+        </tr>
+        <tr>
+          <th>{t('detail.sku')}</th>
+          <td>{placement.sku}</td>
         </tr>
         <tr>
           <th>{t('detail.order')}</th>
@@ -142,17 +146,30 @@ function extractItemCode(itemUid: string): string | null {
   return dash > 0 ? itemUid.slice(0, dash) : null
 }
 
+function unplacedTitle(item: Unplaced): string {
+  return extractItemCode(item.item_uid) ?? item.sku
+}
+
 export function LeftBehind({ unplaced }: { unplaced: Unplaced[] }) {
   const { t } = useT()
   if (unplaced.length === 0) return null
+  const sorted = [...unplaced].sort((a, b) => {
+    const titleCmp = unplacedTitle(b).localeCompare(unplacedTitle(a), undefined, {
+      sensitivity: 'base',
+    })
+    if (titleCmp !== 0) return titleCmp
+    const skuCmp = b.sku.localeCompare(a.sku, undefined, { sensitivity: 'base' })
+    if (skuCmp !== 0) return skuCmp
+    return b.item_uid.localeCompare(a.item_uid, undefined, { sensitivity: 'base' })
+  })
   return (
     <section className="mud-alert mud-alert-warning">
       <h2>{t('view.leftBehind')}</h2>
       <ul className="unplaced-list">
-        {unplaced.map((item) => (
+        {sorted.map((item) => (
           <li key={item.item_uid} className="unplaced-item">
             <div className="unplaced-row">
-              <strong>{extractItemCode(item.item_uid) ?? item.sku}</strong>
+              <strong>{unplacedTitle(item)}</strong>
               <span className="unplaced-sku">{item.sku}</span>
             </div>
             {item.dims_mm && (

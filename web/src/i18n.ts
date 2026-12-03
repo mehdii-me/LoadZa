@@ -50,6 +50,7 @@ export const STRINGS = {
     en: 'Click a box for its details.',
     tr: 'Detay için bir kutuya tıklayın.',
   },
+  'detail.reference': { en: 'Reference', tr: 'Referans' },
   'detail.sku': { en: 'SKU', tr: 'SKU' },
   'detail.order': { en: 'Load Order', tr: 'Yükleme Sırası' },
   'detail.stop': { en: 'Stop', tr: 'Durak' },

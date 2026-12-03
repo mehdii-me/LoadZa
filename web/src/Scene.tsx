@@ -2,9 +2,88 @@ import { useEffect, useMemo, useRef } from 'react'
 import { Edges, Line, OrbitControls, Text } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import * as THREE from 'three'
+import { SVGLoader } from 'three-stdlib'
 
 import { HAIRLINE, INK, INK_MUTED, stopColour } from './palette'
 import type { Placement, Plan } from './types'
+
+/** MudBlazor Icons.Material.Outlined.LayersClear SVG (24x24 viewBox). */
+const LAYERS_CLEAR_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+  '<path d="M19.81 14.99l1.19-.92-1.43-1.43-1.19.92 1.43 1.43zm-.45-4.72L21 9l-9-7-2.91 2.27 7.87 7.88 2.4-1.88zM3.27 1L2 2.27l4.22 4.22L3 9l1.63 1.27L12 16l2.1-1.63 1.43 1.43L12 18.54l-7.37-5.73L3 14.07l9 7 4.95-3.85L20.73 21 22 19.73 3.27 1z"/>' +
+  '</svg>'
+
+let cachedLayersClearGeometry: THREE.BufferGeometry | null = null
+
+function getLayersClearGeometry(): THREE.BufferGeometry {
+  if (cachedLayersClearGeometry) return cachedLayersClearGeometry
+  const { paths } = new SVGLoader().parse(LAYERS_CLEAR_SVG)
+  const shapes = paths.flatMap((path) => SVGLoader.createShapes(path as THREE.ShapePath))
+  const geometry = new THREE.ShapeGeometry(shapes)
+  geometry.translate(-12, -12, 0)
+  geometry.scale(1 / 24, -1 / 24, 1)
+  cachedLayersClearGeometry = geometry
+  return geometry
+}
+
+const FACE_OFFSET = 0.0015
+const NO_RAYCAST = () => null
+
+function NonStackableFaceIcons({
+  w,
+  h,
+  d,
+  color,
+  transparent,
+}: {
+  w: number
+  h: number
+  d: number
+  color: string
+  transparent: boolean
+}) {
+  const geometry = useMemo(() => getLayersClearGeometry(), [])
+  const faces: {
+    pos: [number, number, number]
+    rot: [number, number, number]
+    size: number
+  }[] = [
+    { pos: [0, h / 2 + FACE_OFFSET, 0], rot: [-Math.PI / 2, 0, 0], size: Math.min(w, d) },
+    { pos: [0, -h / 2 - FACE_OFFSET, 0], rot: [Math.PI / 2, 0, 0], size: Math.min(w, d) },
+    { pos: [0, 0, d / 2 + FACE_OFFSET], rot: [0, 0, 0], size: Math.min(w, h) },
+    { pos: [0, 0, -d / 2 - FACE_OFFSET], rot: [0, Math.PI, 0], size: Math.min(w, h) },
+    { pos: [w / 2 + FACE_OFFSET, 0, 0], rot: [0, Math.PI / 2, 0], size: Math.min(d, h) },
+    { pos: [-w / 2 - FACE_OFFSET, 0, 0], rot: [0, -Math.PI / 2, 0], size: Math.min(d, h) },
+  ]
+
+  return (
+    <>
+      {faces.map((face, idx) => {
+        const iconSize = Math.min(face.size * 0.45, 0.55)
+        return (
+          <mesh
+            key={idx}
+            geometry={geometry}
+            position={face.pos}
+            rotation={face.rot}
+            scale={[iconSize, iconSize, 1]}
+            raycast={NO_RAYCAST}
+          >
+            <meshBasicMaterial
+              color={color}
+              side={THREE.DoubleSide}
+              transparent={transparent}
+              opacity={transparent ? 0.55 : 0.92}
+              polygonOffset
+              polygonOffsetFactor={-1}
+              polygonOffsetUnits={-1}
+            />
+          </mesh>
+        )
+      })}
+    </>
+  )
+}
 
 /**
  * Millimetres are the wrong unit for a WebGL scene -- a 13.6 m trailer would
@@ -37,31 +116,44 @@ function Boxes({ placements, selected, onSelect, transparent }: BoxesProps) {
         const h = p.dims_mm.height * MM
         const d = p.dims_mm.width * MM
         const isSelected = p.item_uid === selected
+        const nonStackable = p.stackable === false
         return (
-          <mesh
+          <group
             key={p.item_uid}
             position={toScene(
               p.pos_mm.x + p.dims_mm.length / 2,
               p.pos_mm.y + p.dims_mm.width / 2,
               p.pos_mm.z + p.dims_mm.height / 2,
             )}
-            onClick={(event) => {
-              event.stopPropagation()
-              onSelect(isSelected ? null : p.item_uid)
-            }}
           >
-            <boxGeometry args={[w, h, d]} />
-            <meshLambertMaterial
-              color={isSelected ? '#ffffff' : stopColour(p.stop.order)}
-              transparent={transparent}
-              opacity={transparent ? 0.42 : 1}
-              emissive={isSelected ? stopColour(p.stop.order) : '#000000'}
-              emissiveIntensity={isSelected ? 0.85 : 0}
-            />
-            {/* A surface-coloured edge is the gap: without it a wall of boxes
-                in one stop colour reads as a single solid block. */}
-            <Edges threshold={15} color={isSelected ? INK : '#f8fafc'} />
-          </mesh>
+            <mesh
+              onClick={(event) => {
+                event.stopPropagation()
+                onSelect(isSelected ? null : p.item_uid)
+              }}
+            >
+              <boxGeometry args={[w, h, d]} />
+              <meshLambertMaterial
+                color={isSelected ? '#ffffff' : stopColour(p.stop.order)}
+                transparent={transparent}
+                opacity={transparent ? 0.42 : 1}
+                emissive={isSelected ? stopColour(p.stop.order) : '#000000'}
+                emissiveIntensity={isSelected ? 0.85 : 0}
+              />
+              {/* A surface-coloured edge is the gap: without it a wall of boxes
+                  in one stop colour reads as a single solid block. */}
+              <Edges threshold={15} color={isSelected ? INK : '#f8fafc'} />
+            </mesh>
+            {nonStackable && (
+              <NonStackableFaceIcons
+                w={w}
+                h={h}
+                d={d}
+                color={isSelected ? INK : '#ffffff'}
+                transparent={transparent}
+              />
+            )}
+          </group>
         )
       })}
     </group>

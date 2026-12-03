@@ -122,7 +122,10 @@ def test_plan_document_matches_what_the_solver_produced(client, job):
     stored = client.get(f"/plans/{plan_id}").json()
 
     direct = plan_to_dict(solve(job))
-    assert stored["placements"] == direct["placements"]
+    assert [
+        {k: v for k, v in p.items() if k != "stackable"} for p in stored["placements"]
+    ] == direct["placements"]
+    assert all("stackable" in p for p in stored["placements"])
     assert stored["vehicle"] == direct["vehicle"]
 
 
@@ -164,6 +167,7 @@ def test_external_uids_survive_job_solver_database_and_plan_json(client):
     summary = client.post("/jobs/external-uids/solve", json={}).json()
     plan = client.get(f"/plans/{summary['plan_id']}").json()
     assert {placement["item_uid"] for placement in plan["placements"]} == {guid, "001"}
+    assert all(placement["stackable"] is True for placement in plan["placements"])
     assert [item["item_uid"] for item in plan["unplaced"]] == [package_id]
     assert plan["unplaced"][0]["dims_mm"] == {
         "length": 20_000,

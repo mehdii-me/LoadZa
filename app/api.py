@@ -44,7 +44,7 @@ from core.io import (
     plan_to_dict,
     vehicle_to_dict,
 )
-from core.models import Job
+from core.models import ItemType, Job
 from core.solver_ep import ITEM_ORDERS, SCORERS, SolverConfig, solve
 from core.validator import ALL_CHECKS, validate
 
@@ -258,6 +258,12 @@ def compare_plans(job_id: str, store: Store = Depends(get_store)) -> list[dict]:
         raise HTTPException(404, str(error)) from error
 
 
+def _is_stackable(item_type: ItemType) -> bool:
+    return not item_type.fragile and (
+        item_type.max_stack_weight_g is None or item_type.max_stack_weight_g > 0
+    )
+
+
 @app.get("/plans/{plan_id}")
 def read_plan(plan_id: str, store: Store = Depends(get_store)) -> dict:
     """The full plan document, in the format the 3D viewer consumes."""
@@ -267,9 +273,13 @@ def read_plan(plan_id: str, store: Store = Depends(get_store)) -> dict:
         raise HTTPException(404, str(error)) from error
 
     payload = plan_to_dict(plan)
-    if payload["unplaced"]:
+    if payload["placements"] or payload["unplaced"]:
         job = store.load_job(plan.job_id)
         types = {item.type.sku: item.type for item in job.items}
+        for entry in payload["placements"]:
+            item_type = types.get(entry["sku"])
+            if item_type is not None:
+                entry["stackable"] = _is_stackable(item_type)
         for entry in payload["unplaced"]:
             item_type = types.get(entry["sku"])
             if item_type is not None:
@@ -278,13 +288,7 @@ def read_plan(plan_id: str, store: Store = Depends(get_store)) -> dict:
                     "width": item_type.dims.w,
                     "height": item_type.dims.h,
                 }
-                entry["stackable"] = (
-                    not item_type.fragile
-                    and (
-                        item_type.max_stack_weight_g is None
-                        or item_type.max_stack_weight_g > 0
-                    )
-                )
+                entry["stackable"] = _is_stackable(item_type)
     return payload
 
 

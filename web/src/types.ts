@@ -30,6 +30,7 @@ export interface Placement {
   dims_mm: Dims
   orientation: string
   stop: Stop
+  stackable?: boolean
 }
 
 export interface Metrics {
