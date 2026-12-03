@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { Edges, Line, OrbitControls, Text } from '@react-three/drei'
+import { Edges, Line, OrbitControls } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { SVGLoader } from 'three-stdlib'
 
-import { HAIRLINE, INK, INK_MUTED, stopColour } from './palette'
+import { TruckModel } from './TruckModel'
+import { INK, INK_MUTED, stopColour } from './palette'
 import type { Placement, Plan } from './types'
 
 /** MudBlazor Icons.Material.Outlined.LayersClear SVG (24x24 viewBox). */
@@ -160,45 +161,6 @@ function Boxes({ placements, selected, onSelect, transparent }: BoxesProps) {
   )
 }
 
-function VehicleShell({
-  inner,
-  doorLabel,
-}: {
-  inner: { length: number; width: number; height: number }
-  doorLabel: string
-}) {
-  const geometry = useMemo(
-    () => new THREE.BoxGeometry(inner.length * MM, inner.height * MM, inner.width * MM),
-    [inner.length, inner.width, inner.height],
-  )
-  const centre = toScene(inner.length / 2, inner.width / 2, inner.height / 2)
-  return (
-    <group>
-      <lineSegments position={centre}>
-        <edgesGeometry args={[geometry]} />
-        <lineBasicMaterial color={HAIRLINE} />
-      </lineSegments>
-      <mesh
-        rotation={[-Math.PI / 2, 0, 0]}
-        position={toScene(inner.length / 2, inner.width / 2, 0)}
-        receiveShadow
-      >
-        <planeGeometry args={[inner.length * MM, inner.width * MM]} />
-        <meshLambertMaterial color="#e8ecf3" />
-      </mesh>
-      <Text
-        position={toScene(inner.length + 400, inner.width / 2, inner.height / 2)}
-        rotation={[0, -Math.PI / 2, 0]}
-        fontSize={0.22}
-        color={INK_MUTED}
-        anchorX="center"
-      >
-        {doorLabel}
-      </Text>
-    </group>
-  )
-}
-
 /** Centre of gravity, drawn on the floor with the tolerance it must stay in. */
 function CentreOfGravity({ plan }: { plan: Plan }) {
   const metrics = plan.metrics
@@ -278,17 +240,15 @@ export default function Scene({
     () => plan.placements.filter((p) => p.seq <= visibleCount),
     [plan.placements, visibleCount],
   )
-  const target = toScene(inner.length / 2, inner.width / 2, inner.height / 3)
+  const target = toScene(inner.length * 0.36, inner.width / 2, inner.height * 0.25)
 
-  // Frame the vehicle rather than trusting a fixed camera position: a 20 ft
-  // container and a 13.6 m trailer differ by more than a factor of two, and a
-  // position that suits one puts the other half off screen.
+  // Frame the full tractor + trailer rig rather than trusting a fixed camera position.
   useEffect(() => {
-    const span = Math.max(inner.length, inner.width, inner.height) * MM
+    const span = Math.max(inner.length * MM + 4.2, inner.width * MM, inner.height * MM)
     camera.position.set(
-      target[0] + span * 0.72,
-      target[1] + span * 0.5,
-      target[2] + span * 0.66,
+      target[0] + span * 0.56,
+      target[1] + span * 0.36,
+      target[2] + span * 0.76,
     )
     camera.far = span * 20
     camera.updateProjectionMatrix()
@@ -299,11 +259,12 @@ export default function Scene({
 
   return (
     <>
-      <ambientLight intensity={1.5} />
-      <directionalLight position={[8, 12, 6]} intensity={2.1} />
-      <directionalLight position={[-6, 5, -4]} intensity={0.7} />
+      <ambientLight intensity={1.3} />
+      <hemisphereLight args={['#ffffff', '#cbd5e1', 0.65]} />
+      <directionalLight position={[8, 12, 6]} intensity={1.9} />
+      <directionalLight position={[-10, 6, -6]} intensity={0.75} />
 
-      <VehicleShell inner={inner} doorLabel={doorLabel} />
+      <TruckModel inner={inner} doorLabel={doorLabel} />
       <Boxes
         placements={visible}
         selected={selected}
