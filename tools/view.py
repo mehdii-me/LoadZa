@@ -45,7 +45,28 @@ def stop_style(stop: int | Stop) -> tuple[str, str]:
     return colour, hatch
 
 
-def _draw_panel(ax, job: Job, plan: Plan, horizontal: str, vertical: str, label: str):
+def _format_cm_tick(value: float, _pos: int | None = None) -> str:
+    """Format a millimetre axis tick value in centimetres."""
+    cm = value / 10
+    if abs(cm) < 1e-9:
+        return "0"
+    rounded = round(cm)
+    if abs(cm - rounded) < 1e-6:
+        return str(rounded)
+    return f"{cm:.1f}"
+
+
+def _draw_panel(
+    ax,
+    job: Job,
+    plan: Plan,
+    horizontal: str,
+    vertical: str,
+    label: str,
+    unit: str = "mm",
+    uppercase_labels: bool = False,
+    premium: bool = False,
+):
     """Render one orthographic projection.
 
     ``horizontal``/``vertical`` name the placement axes mapped to the screen, so
@@ -67,6 +88,7 @@ def _draw_panel(ax, job: Job, plan: Plan, horizontal: str, vertical: str, label:
         plan.placements, key=lambda p: getattr(p.pos, hidden), reverse=reverse
     )
 
+    box_rim = "#FFFFFF" if premium else SURFACE
     rects = []
     for placement in order:
         h0 = getattr(placement.pos, horizontal)
@@ -80,8 +102,8 @@ def _draw_panel(ax, job: Job, plan: Plan, horizontal: str, vertical: str, label:
                 (h0, v0), hw, vh,
                 facecolor=colour,
                 hatch=hatch or None,
-                edgecolor=SURFACE,      # a surface-coloured rim is the 2px gap
-                linewidth=1.6,
+                edgecolor=box_rim,      # a surface-coloured rim is the 2px gap
+                linewidth=1.5 if premium else 1.6,
                 zorder=2,
             )
         )
@@ -102,30 +124,76 @@ def _draw_panel(ax, job: Job, plan: Plan, horizontal: str, vertical: str, label:
         if occluded:
             continue
         # Only label boxes with room for it; clipped text reads worse than none.
-        if h1 - h0 > span_h * 0.035 and v1 - v0 > span_v * 0.075:
+        min_w = span_h * (0.048 if premium else 0.035)
+        min_h = span_v * (0.085 if premium else 0.075)
+        if h1 - h0 > min_w and v1 - v0 > min_h:
             ax.text(
                 cx, cy, text,
-                ha="center", va="center", fontsize=5.5,
+                ha="center", va="center",
+                fontsize=4.8 if premium else 5.5,
+                fontweight="bold" if premium else "normal",
                 color="#ffffff", zorder=3,
             )
 
+    if premium:
+        ax.add_patch(
+            Rectangle((0, 0), span_h, span_v, facecolor="#F8FAFC",
+                      edgecolor="none", zorder=1)
+        )
     ax.add_patch(
         Rectangle((0, 0), span_h, span_v, fill=False,
-                  edgecolor=BASELINE, linewidth=1.2, zorder=4)
+                  edgecolor="#334155" if premium else BASELINE,
+                  linewidth=1.3 if premium else 1.2, zorder=4)
     )
     ax.set_xlim(-span_h * 0.02, span_h * 1.02)
     ax.set_ylim(-span_v * 0.05, span_v * 1.05)
     ax.set_aspect("equal")
-    ax.set_facecolor(SURFACE)
+    ax.set_facecolor("#FFFFFF" if premium else SURFACE)
+    if premium:
+        ax.set_axisbelow(True)
+        ax.grid(True, color="#E2E8F0", linewidth=0.5, linestyle=(0, (3, 3)))
     for spine in ax.spines.values():
         spine.set_visible(False)
-    ax.tick_params(colors=INK_MUTED, labelsize=7, length=3)
-    ax.set_xlabel("mm from the closed end  →  doors", color=INK_MUTED, fontsize=7)
-    ax.set_ylabel({"y": "width (mm)", "z": "height (mm)"}[vertical],
-                  color=INK_MUTED, fontsize=7)
+    ax.tick_params(
+        colors="#64748B" if premium else INK_MUTED,
+        labelsize=6.5 if premium else 7,
+        length=3,
+    )
+    if unit == "cm":
+        from matplotlib.ticker import FuncFormatter
+
+        formatter = FuncFormatter(_format_cm_tick)
+        ax.xaxis.set_major_formatter(formatter)
+        ax.yaxis.set_major_formatter(formatter)
+    xlabel = f"{unit} from the closed end  →  doors"
+    ylabel = {"y": f"width ({unit})", "z": f"height ({unit})"}[vertical]
+    if uppercase_labels:
+        xlabel = xlabel.upper()
+        ylabel = ylabel.upper()
+    ax.set_xlabel(
+        xlabel,
+        color="#475569" if premium else INK_MUTED,
+        fontsize=6.5 if premium else 7,
+        fontweight="bold" if premium else "normal",
+        labelpad=4 if premium else None,
+    )
+    ax.set_ylabel(
+        ylabel,
+        color="#475569" if premium else INK_MUTED,
+        fontsize=6.5 if premium else 7,
+        fontweight="bold" if premium else "normal",
+        labelpad=5 if premium else None,
+    )
 
 
-def _draw_cog(ax, job: Job, plan: Plan, vertical: str) -> None:
+def _draw_cog(
+    ax,
+    job: Job,
+    plan: Plan,
+    vertical: str,
+    uppercase_labels: bool = False,
+    premium: bool = False,
+) -> None:
     """Mark the centre of gravity and the tolerance it has to stay inside."""
     from matplotlib.patches import Rectangle
 
@@ -155,12 +223,20 @@ def _draw_cog(ax, job: Job, plan: Plan, vertical: str) -> None:
                    ls=(0, (4, 3)), zorder=5)
 
     ax.plot([cog_x], [cog_v], marker="+", markersize=9, markeredgewidth=1.6,
-            color=INK_PRIMARY, zorder=6)
+            color="#0F172A" if premium else INK_PRIMARY, zorder=6)
     ax.annotate(
-        "centre of gravity", (cog_x, cog_v),
+        "CENTRE OF GRAVITY" if uppercase_labels else "centre of gravity", (cog_x, cog_v),
         textcoords="offset points", xytext=(8, -2),
-        fontsize=6.5, color=INK_SECONDARY, zorder=6,
-        bbox={"facecolor": SURFACE, "edgecolor": "none", "pad": 1.5, "alpha": 0.85},
+        fontsize=6.0 if premium else 6.5,
+        fontweight="bold" if premium else "normal",
+        color="#0F172A" if premium else INK_SECONDARY, zorder=6,
+        bbox={
+            "facecolor": "#FFFFFF" if premium else SURFACE,
+            "edgecolor": "#CBD5E1" if premium else "none",
+            "linewidth": 0.6 if premium else 0.0,
+            "pad": 2.0 if premium else 1.5,
+            "alpha": 0.92 if premium else 0.85,
+        },
     )
 
 

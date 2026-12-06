@@ -135,6 +135,13 @@ class ItemType:
             object.__setattr__(self, "allowed_orientations", allowed)
 
 
+def is_stackable(item_type: ItemType) -> bool:
+    """Whether other boxes may be stacked on top of ``item_type``."""
+    return not item_type.fragile and (
+        item_type.max_stack_weight_g is None or item_type.max_stack_weight_g > 0
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Stop:
     """Delivery stop: named destination and unloading order."""
